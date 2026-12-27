@@ -15,4 +15,5 @@ export async function loadAll() {
   return out;
 }
 export const put = (k, v) => tx('readwrite', s => s.put(v, k));
+export const del = k => tx('readwrite', s => s.delete(k));
 export const replaceAll = o => tx('readwrite', s => { s.clear(); for (const k in o) s.put(o[k], k); });
