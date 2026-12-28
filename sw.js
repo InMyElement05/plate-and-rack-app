@@ -1,5 +1,5 @@
 // App shell works offline; updates arrive on the next open. Food searches are never cached here.
-const V = 'par-3';
+const V = 'par-4';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'core.js', 'data.js', 'art.js', 'store.js', 'foods-api.js', 'manifest.webmanifest', 'vendor/zxing.min.js', 'icons/icon-192.png',
   'fonts/instrument-sans.woff2'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));

@@ -9,7 +9,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const fmt = n => Math.round(n).toLocaleString('en-US');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const MEALS = ['Breakfast', 'Lunch', 'Dinner', 'Snacks'];
-const P = { back: 'M15 5l-7 7 7 7', fwd: 'M9 5l7 7-7 7', x: 'M6 6l12 12M18 6L6 18', plus: 'M12 5v14M5 12h14', check: 'M5 12l5 5 9-10', scan: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8v8M12 8v8M16 8v8', today: 'M5 4v6a3 3 0 006 0V4M8 4v16M17 20v-7h-2V7c0-2 1-3 2-3z', gym: 'M2 12h20M6 6v12M18 6v12M9 8v8M15 8v8', prog: 'M4 20V10M10 20V4M16 20v-7M22 20H2', set: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M8 15v4' };
+const P = { cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', back: 'M15 5l-7 7 7 7', fwd: 'M9 5l7 7-7 7', x: 'M6 6l12 12M18 6L6 18', plus: 'M12 5v14M5 12h14', check: 'M5 12l5 5 9-10', scan: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8v8M12 8v8M16 8v8', today: 'M5 4v6a3 3 0 006 0V4M8 4v16M17 20v-7h-2V7c0-2 1-3 2-3z', gym: 'M2 12h20M6 6v12M18 6v12M9 8v8M15 8v8', prog: 'M4 20V10M10 20V4M16 20v-7M22 20H2', set: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M8 15v4' };
 const svg = n => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 const icon = (n, a, label) => `<button class="ic" data-a="${a}" aria-label="${label}">${svg(n)}</button>`;
 
@@ -62,7 +62,7 @@ function sec(key, name, right, body, { sub = '', art = '', def = false } = {}) {
 }
 document.addEventListener('toggle', e => {
   const d = e.target.dataset; if (!d?.k || d.o === String(+e.target.open)) return;
-  d.o = String(+e.target.open); setOpen(d.k, e.target.open);
+  d.o = String(+e.target.open); setOpen(d.k, e.target.open); foldLabel();
   if (d.k === 'weight' && e.target.open) chart(Object.keys(K.weights).sort());
 }, true);
 
@@ -70,16 +70,30 @@ const ART = ['egg', 'sand', 'bowl', 'apple'];
 function vToday() {
   const list = entries(day), t = total(list), b = burned(day), goal = T().target + (T().addBurn ? b : 0), left = goal - t.k, scale = Math.max(goal, t.k, 1), p = C.parseISO(day), m = T().macros;
   const per = MEALS.map((_, i) => total(list.filter(e => e.meal === i)).k), past = entries(C.addDays(day, -1));
-  $('#head').innerHTML = `<div class="r"><b>${day === C.iso() ? 'Today' : p.toLocaleDateString('en-US', { weekday: 'long' })}</b><span class="dt">${icon('back', 'prev', 'Previous day')}<button class="g" data-a="gotoday" aria-label="Go to today">${p.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</button>${icon('fwd', 'next', 'Next day')}</span></div>
+  $('#head').innerHTML = `<div class="r"><b>${day === C.iso() ? 'Today' : p.toLocaleDateString('en-US', { weekday: 'long' })}</b><span class="dt">${icon('back', 'prev', 'Previous day')}<button class="g cb" data-a="cal" aria-label="Open calendar, ${dayName(day)}">${svg('cal')}${p.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</button>${icon('fwd', 'next', 'Next day')}</span></div>
     <h1 class="num">${fmt(Math.abs(left))} ${left >= 0 ? 'left' : 'over'}</h1>
     <div class="day" role="img" aria-label="${t.k} of ${goal} calories eaten">${per.map(k => k ? `<i style="width:${k / scale * 100}%"></i>` : '').join('')}${left < 0 ? `<u style="left:${goal / scale * 100}%"></u>` : ''}</div>`;
-  $('#main').innerHTML = `${T().profile || T().manual ? '' : '<p class="tip">2,000 a day is a placeholder. <button class="txt" data-a="setup">Work out my target</button></p>'}
-    ${MEALS.map((name, i) => { const l = list.filter(e => e.meal === i); return sec('meal' + i, name, per[i] ? fmt(per[i]) : '',
+  $('#main').innerHTML = `${T().profile || T().manual ? '' : '<p class="tip">2,000 a day is a placeholder. <button class="txt" data-a="setup">Work out my target</button></p>'}<div class="all"><button class="g" data-a="foldall"></button></div>
+    ${MEALS.map((name, i) => { const l = list.filter(e => e.meal === i); return sec(`~f${i}:${day}`, name, per[i] ? fmt(per[i]) : '',
       l.map(e => `<button class="it" data-a="edit" data-v="${e.id}"><span>${esc(e.food.name)} <span class="g">${esc(amount(e))}</span></span><span class="num">${fmt(e.k)}</span></button>`).join('') +
       `<button class="add" data-a="add" data-v="${i}">Add to ${name.toLowerCase()}</button>` + (!l.length && past.some(e => e.meal === i) ? `<button class="add" data-a="copy" data-v="${i}">Copy from the day before</button>` : ''),
       { sub: l.length ? l.map(e => e.food.name.split(',')[0]).join(', ') : 'Nothing yet', art: ART[i] }); }).join('')}
-    ${sec('macros', 'Protein, carbs and fat', '', [['Protein', 'p'], ['Carbs', 'c'], ['Fat', 'f']].map(([l, k]) => `<div class="m num"><span>${l}</span><i style="--w:${Math.min(100, t[k] / (m[k] || 1) * 100)}%"></i><span class="g">${fmt(t[k])} of ${m[k]} g</span></div>`).join(''))}
+    ${sec('~f4:' + day, 'Protein, carbs and fat', '', [['Protein', 'p'], ['Carbs', 'c'], ['Fat', 'f']].map(([l, k]) => `<div class="m num"><span>${l}</span><i style="--w:${Math.min(100, t[k] / (m[k] || 1) * 100)}%"></i><span class="g">${fmt(t[k])} of ${m[k]} g</span></div>`).join(''))}
     ${b ? `<p class="g num">${fmt(b)} calories burned in workouts${T().addBurn ? ', added to your target' : ''}.</p>` : ''}`;
+  foldLabel();
+}
+// The food log starts closed for each day and each visit, so its sections use ~ keys.
+const folds = () => [...document.querySelectorAll('#main details[data-k^="~f"]')];
+const foldLabel = () => { const b = $('[data-a=foldall]'); if (b) b.textContent = folds().some(d => d.open) ? 'Collapse all' : 'Open all'; };
+
+function calendar(month) {
+  const [y, m] = month.split('-').map(Number), n = new Date(y, m, 0).getDate(), pad = new Date(y, m - 1, 1).getDay(), now = C.iso(), goal = T().target;
+  const ds = Array.from({ length: n }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`), eat = ds.map(d => total(entries(d)).k), on = eat.filter(Boolean), wd = new Set(K.workouts.map(w => w.date)), nw = K.workouts.filter(w => w.date.startsWith(month)).length;
+  ctx.month = month;
+  show(new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }), `<div class="cal num">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(x => `<span class="g" aria-hidden="true">${x}</span>`).join('')}${'<span></span>'.repeat(pad)}${ds.map((d, i) => `<button data-a="calday" data-v="${d}" class="${d === now ? 'now' : ''}" ${d === day ? 'aria-current="date"' : ''} aria-label="${C.parseISO(d).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}${eat[i] ? `, ${fmt(eat[i])} calories${eat[i] > goal ? ', over target' : ''}` : ''}${wd.has(d) ? ', workout' : ''}"><b>${i + 1}</b><i class="${eat[i] > goal ? 'ov' : ''}" style="${eat[i] ? `--w:${Math.min(100, eat[i] / goal * 100)}%` : 'visibility:hidden'}"></i><u style="${wd.has(d) ? '' : 'visibility:hidden'}"></u></button>`).join('')}</div>
+    <p class="key g"><span><i></i>Calories</span><span><i class="ov"></i>Over target</span><span><u></u>Workout</span></p>
+    <p class="num">${on.length ? `${fmt(on.reduce((a, b) => a + b, 0) / on.length)} a day over ${on.length} logged ${on.length === 1 ? 'day' : 'days'}` : 'Nothing logged this month'}${nw ? `, ${nw} ${nw === 1 ? 'workout' : 'workouts'}` : ''}.</p>
+    <div class="r"><button class="sec" data-a="calmove" data-v="-1" aria-label="Previous month">Previous</button><button class="sec" data-a="calmove" data-v="1" aria-label="Next month">Next</button></div>${day !== now || month !== now.slice(0, 7) ? '<button class="add" data-a="gotoday">Back to today</button>' : ''}`);
 }
 function quick() {
   show('Add', `<div class="menu">${[['qfood', 'apple', 'Food'], ['qscan', 'scan', 'Scan a barcode'], ['qgym', 'db', 'Workout'], ['activity', 'shoe', 'Cardio or a class'], ['qweight', 'scale', 'Weight'], ['pic', 'cam', 'Progress picture']].map(([a, i, l]) => `<button data-a="${a}">${drawing(i)}${l}</button>`).join('')}</div>`);
@@ -240,7 +254,7 @@ function vGym() {
     ${K.workouts.length ? sec('ghist', 'Past workouts', String(K.workouts.length), history(8)) : '<p class="g">Following a workout from the Anytime Fitness app or a coach? Choose Enter my own.</p>'}`;
 }
 const history = n => [...K.workouts].sort((a, b) => b.at - a.at).slice(0, n).map(w => { const c = (w.items || []).reduce((s, i) => s + i.log.filter(l => l.done).length, 0); return `<button class="it" data-a="wo" data-v="${w.id}"><span>${esc(w.name)} <span class="g">${dayName(w.date)}${c ? `, ${c} ${c === 1 ? 'set' : 'sets'}` : ''}</span></span><span class="num">${w.min} min</span></button>`; }).join('');
-const dropTmp = () => { for (const k in tmp) delete tmp[k]; };
+const dropTmp = () => { for (const k in tmp) if (k[1] !== 'f') delete tmp[k]; };
 function begin(p) {
   K.active = { ...p, at: Date.now(), items: p.items.map(i => ({ ...i, log: seed(i) })) };
   plan = null; dropTmp(); save('active'); navigator.wakeLock?.request('screen').catch(() => {}); render(); scrollTo(0, 0);
@@ -322,7 +336,9 @@ function setup() {
 // ---------- actions ----------
 const gen = (k, v) => { T().gen[k] = v; plan = null; save('settings'); redraw(); };
 const A = {
-  tab: v => { tab = v; if (v === 'today') day = C.iso(); render(); scrollTo(0, 0); }, close, prev: () => { day = C.addDays(day, -1); render(); }, next: () => { day = C.addDays(day, 1); render(); }, gotoday: () => { day = C.iso(); render(); }, goday: v => { day = v; tab = 'today'; render(); scrollTo(0, 0); },
+  tab: v => { tab = v; if (v === 'today') day = C.iso(); render(); scrollTo(0, 0); }, close, prev: () => { day = C.addDays(day, -1); render(); }, next: () => { day = C.addDays(day, 1); render(); }, gotoday: () => { day = C.iso(); if (sheet.open) close(); render(); }, cal: () => calendar(day.slice(0, 7)), calday: v => { day = v; close(); render(); scrollTo(0, 0); },
+  calmove: v => { const [y, m] = ctx.month.split('-').map(Number); calendar(C.iso(new Date(y, m - 1 + Number(v), 1)).slice(0, 7)); document.querySelector(`[data-a=calmove][data-v="${v}"]`).focus(); },
+  foldall: () => { const l = folds(), v = !l.some(d => d.open); l.forEach(d => { d.open = v; }); }, goday: v => { day = v; tab = 'today'; render(); scrollTo(0, 0); },
   add: v => addFood(+v), scan, quick,
   qfood: () => { if (tab !== 'today') { tab = 'today'; day = C.iso(); render(); } addFood(mealNow()); }, qscan: () => { if (tab !== 'today') { tab = 'today'; day = C.iso(); render(); } ctx = { meal: mealNow(), q: '', remote: null }; scan(); },
   qgym: () => { close(); A.tab('gym'); }, qweight: () => { close(); A.tab('progress'); setOpen('weight', true); render(); $('#wt').focus(); },
