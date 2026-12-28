@@ -1,5 +1,6 @@
 import * as C from './core.js';
 import * as Api from './foods-api.js';
+import * as Sync from './sync.js';
 import { loadAll, put, del, replaceAll } from './store.js';
 import { drawing, figure } from './art.js';
 import { EXERCISES, EQUIPMENT, FOCUS, ACTIVITIES } from './data.js';
@@ -20,7 +21,9 @@ const K = {
   custom: [], recent: [], workouts: [], weights: {}, active: null,
 };
 let photos = [], days = {}, tab = 'today', day = C.iso(), plan = null;
-const save = k => put(k, k.startsWith('day:') ? days[k.slice(4)] : K[k]).catch(() => toast('Could not save. Your phone may be out of space.'));
+const DEFAULTS = JSON.parse(JSON.stringify(K));
+const save = k => { if (k !== 'active') Sync.soon(); return store(k); };
+const store = k => put(k, k.startsWith('day:') ? days[k.slice(4)] : K[k]).catch(() => toast('Could not save. Your phone may be out of space.'));
 const T = () => K.settings;
 const entries = d => days[d] || [];
 const total = l => l.reduce((t, e) => ({ k: t.k + e.k, p: t.p + e.p, c: t.c + e.c, f: t.f + e.f }), { k: 0, p: 0, c: 0, f: 0 });
@@ -318,13 +321,27 @@ function chart(wd) {
 }
 
 // ---------- settings ----------
+const syncWord = () => { const x = Sync.status; return !x.auth ? (x.error ? 'Sign in again' : 'Off') : x.error ? 'Waiting' : 'On'; };
+const ago = t => { const m = Math.round((Date.now() - t) / 60000); return !t ? 'Not synced yet' : m < 1 ? 'Synced just now' : m < 60 ? `Synced ${m} min ago` : `Last synced ${new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`; };
+function syncBody() {
+  const x = Sync.status, err = x.error ? `<p role="alert">${esc(x.error)}</p>` : '';
+  if (x.auth) return `${err}<p class="g">${esc(x.auth.email)}<br>${ago(x.at)}</p><p class="g">Food, workouts, weight and settings sync. Pictures and a workout in progress stay on this device.</p><button class="sec" data-a="syncnow">Sync now</button><button class="add" data-a="signout">Sign out</button>`;
+  return `${err}<p class="g">Sign in to see your log on any phone or computer. What’s already here is added to it.</p><form id="lf" class="in" style="padding:0"><label>Email<input id="le" type="email" autocomplete="username" autocapitalize="off" required></label><label>Password<input id="lp" type="password" autocomplete="current-password" required></label><button class="pri">Sign in</button></form><button class="add" data-a="forgot">Forgot password</button>`;
+}
+// Swap in new data without wiping something being typed.
+let stale = false;
+const typing = () => sheet.open || (/^(INPUT|SELECT)$/.test(document.activeElement?.tagName) && document.activeElement.type !== 'checkbox');
+const refresh = () => { if (typing()) stale = true; else { stale = false; redraw(); } };
+document.addEventListener('focusout', () => setTimeout(() => { if (stale) refresh(); }, 200));
+sheet.addEventListener('close', () => setTimeout(() => { if (stale) refresh(); }));
 function vSettings() {
   const s = T(), m = s.macros; head('Settings', '', `${fmt(s.target)} a day`);
-  $('#main').innerHTML = `${sec('s1', 'Daily target', '', `<button class="sec wide" data-a="setup">Work it out for me</button><form id="tf" class="two"><label>Calories<input id="tk" type="number" inputmode="numeric" min="800" max="8000" required value="${s.target}"></label><label>Protein, g<input id="tp" type="number" inputmode="numeric" min="0" max="600" required value="${m.p}"></label><label>Carbs, g<input id="tc" type="number" inputmode="numeric" min="0" max="1200" required value="${m.c}"></label><label>Fat, g<input id="tfa" type="number" inputmode="numeric" min="0" max="500" required value="${m.f}"></label><button class="pri" style="grid-column:1/-1">Save</button></form>
+  $('#main').innerHTML = `${sec('sync', 'Sync', syncWord(), syncBody())}
+    ${sec('s1', 'Daily target', '', `<button class="sec wide" data-a="setup">Work it out for me</button><form id="tf" class="two"><label>Calories<input id="tk" type="number" inputmode="numeric" min="800" max="8000" required value="${s.target}"></label><label>Protein, g<input id="tp" type="number" inputmode="numeric" min="0" max="600" required value="${m.p}"></label><label>Carbs, g<input id="tc" type="number" inputmode="numeric" min="0" max="1200" required value="${m.c}"></label><label>Fat, g<input id="tfa" type="number" inputmode="numeric" min="0" max="500" required value="${m.f}"></label><button class="pri" style="grid-column:1/-1">Save</button></form>
       <label class="ck"><input id="ab" type="checkbox" ${s.addBurn ? 'checked' : ''}><span>Add workout calories to my target<br><span class="g">Leave off if your activity level already counts them.</span></span></label>`)}
     ${sec('s2', 'My gym', `${s.equipment.length} of ${EQUIPMENT.length}`, '<p class="g">Clubs differ. Turn off anything yours doesn’t have.</p>' + gear())}
-    ${sec('s3', 'Food database key', s.key ? 'Added' : '', `<p class="g">Searches use a shared USDA key, about 10 an hour. Your own free key raises that to about 1,000. It stays on this phone and goes only to USDA.</p><a class="txt" href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noopener">Get a free key</a><form id="kf" class="row"><input id="ky" class="gr" value="${esc(s.key)}" placeholder="Paste your key" aria-label="USDA API key" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="pri">Save</button></form>`)}
-    ${sec('s4', 'Backup', '', '<p class="g">Everything lives on this phone. Save a copy now and then, pictures included.</p><div class="two"><button class="sec" data-a="export">Save a copy</button><button class="sec" data-a="import">Restore</button></div><input id="imp" type="file" accept="application/json,.json" hidden>')}
+    ${sec('s3', 'Food database key', s.key ? 'Added' : '', `<p class="g">Searches use a shared USDA key, about 10 an hour. Your own free key raises that to about 1,000. It goes only to USDA, and to your own log if you sync.</p><a class="txt" href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noopener">Get a free key</a><form id="kf" class="row"><input id="ky" class="gr" value="${esc(s.key)}" placeholder="Paste your key" aria-label="USDA API key" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="pri">Save</button></form>`)}
+    ${sec('s4', 'Backup', '', '<p class="g">Save a copy now and then. It’s the only copy of your pictures.</p><div class="two"><button class="sec" data-a="export">Save a copy</button><button class="sec" data-a="import">Restore</button></div><input id="imp" type="file" accept="application/json,.json" hidden>')}
     ${sec('s5', 'About', '', '<p class="g">Food data comes from USDA FoodData Central and Open Food Facts, whose data is under the Open Database License. Open Food Facts entries are written by volunteers, so check them against the label. Targets and calories burned are estimates, not medical advice. This app is not affiliated with Anytime Fitness.</p>')}`;
 }
 function setup() {
@@ -336,6 +353,11 @@ function setup() {
 // ---------- actions ----------
 const gen = (k, v) => { T().gen[k] = v; plan = null; save('settings'); redraw(); };
 const A = {
+  syncnow: async b => { toast('Syncing…'); toast(await Sync.run() ? 'All synced.' : Sync.status.error || 'Still working on it.'); },
+  forgot: async () => { const e = $('#le').value.trim(); if (!e) { $('#le').focus(); return toast('Type your email first.'); } try { await Sync.resetPassword(e); toast('If that email has a login, a reset link is on its way.'); } catch (x) { toast(Sync.explain(x)); } },
+  signout: () => show('Sign out', `<p>On your own phone, keep the log here. On a borrowed or shared computer, clear it.</p><button class="pri" data-a="outkeep">Sign out and keep my log here</button><button class="sec" data-a="outclear">Sign out and clear this device</button>${photos.length ? `<p class="g">Clearing also deletes the ${photos.length === 1 ? 'picture' : photos.length + ' pictures'} on this device, which ${photos.length === 1 ? 'isn’t' : 'aren’t'} synced.</p>` : ''}`),
+  outkeep: async () => { await Sync.signOut(); close(); redraw(); toast('Signed out.'); },
+  outclear: async () => { toast('Syncing first…'); if (!await Sync.run() || Sync.unsynced()) return toast('Couldn’t sync, so nothing was cleared. ' + Sync.status.error); await Sync.signOut(); await replaceAll({}); location.reload(); },
   tab: v => { tab = v; if (v === 'today') day = C.iso(); render(); scrollTo(0, 0); }, close, prev: () => { day = C.addDays(day, -1); render(); }, next: () => { day = C.addDays(day, 1); render(); }, gotoday: () => { day = C.iso(); if (sheet.open) close(); render(); }, cal: () => calendar(day.slice(0, 7)), calday: v => { day = v; close(); render(); scrollTo(0, 0); },
   calmove: v => { const [y, m] = ctx.month.split('-').map(Number); calendar(C.iso(new Date(y, m - 1 + Number(v), 1)).slice(0, 7)); document.querySelector(`[data-a=calmove][data-v="${v}"]`).focus(); },
   foldall: () => { const l = folds(), v = !l.some(d => d.open); l.forEach(d => { d.open = v; }); }, goday: v => { day = v; tab = 'today'; render(); scrollTo(0, 0); },
@@ -383,6 +405,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-a]')
 const val = id => $('#' + id).value, num = id => Number(val(id)) || 0;
 const logWorkout = w => { K.workouts = [...K.workouts, { id: uid(), at: Date.now(), date: C.iso(), ...w }]; save('workouts'); };
 const FORMS = {
+  lf: async f => { const b = f.querySelector('.pri'), e = val('le').trim(), p = val('lp'); b.disabled = true; b.textContent = 'Signing in…'; try { const ok = await Sync.signIn(e, p); document.activeElement?.blur(); redraw(); toast(ok ? 'Signed in and synced.' : Sync.status.error || 'Signed in.'); } catch (x) { b.disabled = false; b.textContent = 'Sign in'; toast(Sync.explain(x)); } },
   picf: async () => { const p = ctx.pic, isNew = !photos.includes(p); Object.assign(p, { date: val('pd'), lb: num('plb') || null }); try { await put('photo:' + p.id, p); } catch { return toast('Could not save the picture. Your phone may be out of space.'); } if (isNew) photos.push(p); close(); tab = 'progress'; setOpen('pics', true); render(); toast(isNew ? 'Picture saved.' : 'Saved.'); },
   sf: () => { ctx.q = val('q'); clearTimeout(deb); $('#q').blur(); remote(); }, bf: () => lookup(val('bc')),
   cf: () => { const f = { id: 'c' + uid(), src: 'My food', name: val('cn').trim(), brand: '', noG: true, n: { k: num('ck'), p: num('cp'), c: num('cc'), f: num('cfa') }, por: [{ l: val('cs').trim() || '1 serving', g: 100 }] }; K.custom = [f, ...K.custom]; save('custom'); foodSheet(f); },
@@ -404,8 +427,8 @@ document.addEventListener('change', async e => {
   if (e.target.id === 'imp') try {
     const o = JSON.parse(await e.target.files[0].text()); if (o.app !== 'plate-and-rack' || typeof o.days !== 'object') throw 0;
     ctx.imp = o; const n = Object.keys(o.days).length;
-    show('Restore this backup?', `<p>It holds ${n} logged ${n === 1 ? 'day' : 'days'} and ${o.workouts?.length || 0} workouts. It replaces everything on this phone${o.photos ? `, including pictures (the backup has ${o.photos.length})` : '. Your pictures stay, because this older backup has none'}.</p><button class="pri wide" id="doimp">Replace my log</button><button class="sec wide" data-a="close">Cancel</button>`);
-    $('#doimp').onclick = async () => { const s = {}; for (const k in K) if (k in o) s[k] = o[k]; s.settings = { ...K.settings, ...o.settings, key: K.settings.key }; for (const d in o.days) if (/^\d{4}-\d\d-\d\d$/.test(d)) s['day:' + d] = o.days[d]; for (const p of o.photos || photos) { if (typeof p.blob === 'string') { const [h, b] = p.blob.split(','); if (h !== 'data:image/jpeg;base64') continue; p.blob = new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: 'image/jpeg' }); } if (!/^\w+$/.test(p.id) || !/^\d{4}-\d\d-\d\d$/.test(p.date) || !POSES.includes(p.pose)) continue; p.lb = Number(p.lb) || null; s['photo:' + p.id] = p; } await replaceAll(s); location.reload(); };
+    show('Restore this backup?', `<p>It holds ${n} logged ${n === 1 ? 'day' : 'days'} and ${o.workouts?.length || 0} workouts. It replaces everything on this phone${Sync.status.auth ? ', then combines with your synced log' : ''}${o.photos ? `, including pictures (the backup has ${o.photos.length})` : '. Your pictures stay, because this older backup has none'}.</p><button class="pri wide" id="doimp">Replace my log</button><button class="sec wide" data-a="close">Cancel</button>`);
+    $('#doimp').onclick = async () => { const s = {}; for (const k in K) if (k in o) s[k] = o[k]; s.settings = { ...K.settings, ...o.settings, key: K.settings.key }; for (const d in o.days) if (/^\d{4}-\d\d-\d\d$/.test(d)) s['day:' + d] = o.days[d]; for (const p of o.photos || photos) { if (typeof p.blob === 'string') { const [h, b] = p.blob.split(','); if (h !== 'data:image/jpeg;base64') continue; p.blob = new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: 'image/jpeg' }); } if (!/^\w+$/.test(p.id) || !/^\d{4}-\d\d-\d\d$/.test(p.date) || !POSES.includes(p.pose)) continue; p.lb = Number(p.lb) || null; s['photo:' + p.id] = p; } Object.assign(s, Sync.forgetHistory()); await replaceAll(s); location.reload(); };
   } catch { toast('That file is not a Plate and Rack backup.'); }
 });
 addEventListener('resize', () => { if (tab === 'progress') chart(Object.keys(K.weights).sort()); });
@@ -413,11 +436,17 @@ let seen = C.iso();
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (K.active) navigator.wakeLock?.request('screen').catch(() => {}); if (C.iso() !== seen) { if (day === seen) day = C.iso(); seen = C.iso(); if (!K.active) render(); } });
 
 try {
-  const all = await loadAll();
+  var all = await loadAll();
   for (const k in all) if (k.startsWith('day:')) days[k.slice(4)] = all[k]; else if (k.startsWith('photo:')) photos.push(all[k]); else if (k === 'settings') Object.assign(K.settings, all[k]); else if (k in K) K[k] = all[k];
 } catch { toast('Private browsing may be blocking storage, so your log might not be kept.'); }
 if (K.active) tab = 'gym';
 render();
+Sync.start({
+  state: () => ({ settings: K.settings, custom: K.custom, recent: K.recent, weights: K.weights, workouts: K.workouts, days }), defaults: DEFAULTS,
+  apply: (st, keys) => { for (const k of ['custom', 'recent', 'weights', 'workouts']) K[k] = st[k]; return Object.fromEntries(keys.map(k => [k, k.startsWith('day:') ? days[k.slice(4)] : K[k]])); },
+  changed: refresh, status: () => { if (tab === 'settings' && !typing()) redraw(); },
+  blocked: () => !!$('#toast button'), // an Undo on screen would put back the old version
+}, all || {});
 navigator.storage?.persist?.().catch(() => {});
 if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => toast('A new version is ready.', () => location.reload(), 'Refresh'));
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
