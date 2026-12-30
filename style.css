@@ -53,3 +53,6 @@ dialog{border:0;padding:0;margin:auto auto 0;width:100%;max-width:600px;max-heig
 .menu button{display:flex;align-items:center;gap:14px;width:100%;min-height:60px;font-weight:600;border-top:1px solid var(--l)}
 .kcal{display:flex;align-items:baseline;gap:10px}.kcal .big{font-size:52px;letter-spacing:-.02em;line-height:1}video{width:100%;aspect-ratio:4/3;object-fit:cover;background:#000;border-radius:8px}
 @media(prefers-reduced-motion:no-preference){dialog[open]{animation:up .18s ease-out}@keyframes up{from{transform:translateY(30px);opacity:.3}}}
+/* exercise demos */
+.demo{display:block;width:100%;max-width:300px;margin:2px auto 14px;text-align:center}.demo svg{display:block;width:100%;max-height:230px}.demo small{display:block;font-size:14px;margin-top:2px}.demo path{fill:none;stroke-linecap:round;stroke-linejoin:round}.demo .near{stroke:var(--ink);stroke-width:5.500}.demo .far{stroke:var(--g);stroke-width:5.500}.demo .ft{stroke-width:4}.demo .body{stroke:var(--ink);stroke-width:9}.demo .tf{stroke-width:5.500;fill:var(--ink)}.demo .hd{fill:var(--ink);stroke:none}.demo .cab{stroke:var(--fig);stroke-width:1.500}.demo .pad{stroke:var(--fig);stroke-width:4}.demo .ld{stroke:var(--red);stroke-width:5}.demo .lk{fill:var(--red);stroke:none}.demo .pl{stroke:var(--red);stroke-width:3}
+.vid{display:block;width:max-content;text-decoration:none}

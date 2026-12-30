@@ -1,5 +1,6 @@
 import * as C from './core.js';
 import * as Api from './foods-api.js';
+import { demo, play, pause } from './demo.js';
 import * as Sync from './sync.js';
 import { loadAll, put, del, replaceAll } from './store.js';
 import { drawing, figure } from './art.js';
@@ -52,6 +53,7 @@ function render() {
   const b = (id, l) => `<button data-a="tab" data-v="${id}" ${tab === id ? 'aria-current="page"' : ''}>${l}</button>`;
   $('#nav').innerHTML = `<div>${b('today', 'Food')}${b('gym', 'Workout')}<button class="plus" data-a="quick" aria-label="Add something" aria-haspopup="menu" aria-expanded="false">${svg('plus')}</button>${b('progress', 'Progress')}${b('settings', 'Settings')}</div>`;
   ({ today: vToday, gym: vGym, progress: vProgress, settings: vSettings })[tab]();
+  play();
 }
 const redraw = () => { const y = scrollY; render(); scrollTo(0, y); };
 const head = (a, b, big, sub = '') => $('#head').innerHTML = `<div class="r"><b>${esc(a)}</b><span class="g">${b}</span></div><h1 class="num">${esc(big)}</h1>${sub ? `<p class="g num">${esc(sub)}</p>` : ''}`;
@@ -248,14 +250,17 @@ const exName = i => C.byId[i.ex]?.name || i.name || 'Exercise';
 const rx = i => `${i.sets} × ${i.lo === i.hi ? i.lo : i.lo + '–' + i.hi}${i.unit === 'sec' ? ' sec' : ''}`;
 const opts = () => ({ ...T().gen, equipment: T().equipment });
 const chips = (a, list, cur) => `<div class="chips">${list.map(([v, l]) => `<button data-a="${a}" data-v="${v}" aria-pressed="${String(v) === String(cur)}">${l}</button>`).join('')}</div>`;
-const how = (ex, extra = '') => { const e = C.byId[ex]; return e ? `<div class="how">${figure(e.p, esc(e.m))}<p class="g">${esc(e.cue)}${extra}</p></div>` : extra ? `<p class="g">${extra.replace('<br>', '')}</p>` : ''; };
+// Videos open as a YouTube search, so there are no dead links to maintain.
+const video = name => `<a class="add vid" href="https://www.youtube.com/results?search_query=${encodeURIComponent('how to ' + name + ' exercise')}" target="_blank" rel="noopener noreferrer">Watch a video</a>`;
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const how = (ex, extra = '') => { const e = C.byId[ex]; return e ? `${demo(ex, esc(e.name), still())}<div class="how">${figure(e.p, esc(e.m))}<p class="g">${esc(e.cue)}${extra}</p></div>` : extra ? `<p class="g">${extra.replace('<br>', '')}</p>` : ''; };
 const gear = () => `<div class="chips">${EQUIPMENT.map(([k, l]) => `<button data-a="eq" data-v="${k}" aria-pressed="${T().equipment.includes(k)}">${l}</button>`).join('')}</div>`;
 function vGym() {
   if (K.active) return vSession();
   const g = T().gen, sug = C.suggestFocus(K.workouts); g.focus ||= sug;
   if (plan) {
     head('Workout', `about ${plan.minutes} min`, plan.name);
-    $('#main').innerHTML = `<p class="tip"><b>Warm up</b> ${esc(plan.warmup)}.</p>${plan.items.map((x, i) => sec('~p' + i, exName(x), `<span class="g">${rx(x)}</span>`, how(x.ex, `<br>Rest ${x.rest} sec`) + `<button class="add" data-a="swap" data-v="${i}">Swap for something similar</button>`)).join('')}
+    $('#main').innerHTML = `<p class="tip"><b>Warm up</b> ${esc(plan.warmup)}.</p>${plan.items.map((x, i) => sec('~p' + i, exName(x), `<span class="g">${rx(x)}</span>`, how(x.ex, `<br>Rest ${x.rest} sec`) + `<button class="add" data-a="swap" data-v="${i}">Swap for something similar</button>${video(exName(x))}`)).join('')}
       ${plan.finisher ? `<p class="tip"><b>Finish with</b> ${esc(plan.finisher)}.</p>` : ''}<div class="acts"><button class="pri" data-a="start">Start</button><button class="sec" data-a="gen">Try another</button><button class="add" data-a="unplan">Change the settings</button></div>`;
     return;
   }
@@ -282,7 +287,7 @@ function vSession() {
   $('#main').innerHTML = `${a.warmup && !done ? `<p class="tip"><b>Warm up</b> ${esc(a.warmup)}.</p>` : ''}${a.items.map((x, i) => {
     const s = C.suggestLoad(K.workouts, x), e = C.byId[x.ex], secs = x.unit === 'sec', bw = e && !e.eq.some(q => q !== 'bench' && q !== 'pull'), n = x.log.filter(l => l.done).length;
     const last = s ? '<br>' + (s.up ? `You hit every rep last time, so go up to ${s.w} lb.` : `Last time: ${s.prev.map(p => `${esc(p.w || 0)} × ${esc(p.r)}`).join(', ')}`) : '';
-    return sec('~s' + i, exName(x), n === x.log.length ? 'Done' : n ? `${n} of ${x.log.length}` : `<span class="g">${rx(x)}</span>`, `${how(x.ex, last)}
+    return sec('~s' + i, exName(x), n === x.log.length ? 'Done' : n ? `${n} of ${x.log.length}` : `<span class="g">${rx(x)}</span>`, `${how(x.ex, last)}${video(exName(x))}
       <div class="set hd"><span></span><span>${bw ? 'Added lb' : 'lb'}</span><span>${secs ? 'Seconds' : 'Reps'}</span><span></span></div>
       ${x.log.map((l, j) => `<div class="set"><span class="g">${j + 1}</span><input id="w${i}-${j}" type="number" inputmode="decimal" min="0" step="any" data-set="${i}.${j}" data-f="w" value="${esc(l.w)}" placeholder="${bw ? '0' : '–'}" aria-label="Set ${j + 1} weight"><input id="r${i}-${j}" type="number" inputmode="numeric" min="0" data-set="${i}.${j}" data-f="r" value="${esc(l.r)}" placeholder="${x.hi}" aria-label="Set ${j + 1} ${secs ? 'seconds' : 'reps'}"><button class="tick" data-a="done" data-v="${i}.${j}" aria-pressed="${l.done}" aria-label="Set ${j + 1} done"><i>${svg('check')}</i></button></div>`).join('')}
       <div class="r"><button class="add" data-a="addset" data-v="${i}">Add a set</button><button class="add" data-a="exmenu" data-v="${i}" aria-label="Options for ${esc(exName(x))}">Options</button></div>`, { def: i === now }); }).join('')}
@@ -398,6 +403,7 @@ function setup() {
 // ---------- actions ----------
 const gen = (k, v) => { T().gen[k] = v; plan = null; save('settings'); redraw(); };
 const A = {
+  pause,
   syncnow: async b => { toast('Syncing…'); toast(await Sync.run() ? 'All synced.' : Sync.status.error || 'Still working on it.'); },
   forgot: async () => { const e = $('#le').value.trim(); if (!e) { $('#le').focus(); return toast('Type your email first.'); } try { await Sync.resetPassword(e); toast('If that email has a login, a reset link is on its way.'); } catch (x) { toast(Sync.explain(x)); } },
   signout: () => show('Sign out', `<p>On your own phone, keep the log here. On a borrowed or shared computer, clear it.</p><button class="pri" data-a="outkeep">Sign out and keep my log here</button><button class="sec" data-a="outclear">Sign out and clear this device</button>`),
