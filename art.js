@@ -1,6 +1,7 @@
 // Small drawings. Flat fills plus one ink outline that follows light and dark mode.
 const o = 'stroke="var(--ink)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"';
 const pic = {
+flame:`<path d="M21 4c1 6 9 9 10 18 .6 8-5 14-11 14S8.500 31 9 23c.3-4 2.500-6.500 4.500-9 .7 2.500 1.600 3.800 3 4.500C16 13 17.500 8 21 4z" fill="#f07a2b" ${o}/><path d="M20.500 20c.6 3.500 4.500 5 4.500 9.200 0 3.200-2.300 5.300-5 5.300s-5-2-5-5c0-4 4-5.500 5.500-9.500z" fill="#ffd15c"/>`,
 egg:`<path d="M8 21c-3-6 1-12 8-12 4 0 5-3 10-2 6 1 8 7 6 12-1 4 1 7-3 10-4 4-8 1-12 2-5 0-7-5-9-10z" fill="#fff" ${o}/><circle cx="20" cy="19" r="6" fill="#f5b21c"/><path d="M17 17c.6-1.500 2-2 3-2" stroke="#fff" stroke-width="1.600" fill="none" stroke-linecap="round"/>`,
 sand:`<path d="M5 25h30v4c0 2-1 3-3 3H8c-2 0-3-1-3-3z" fill="#dc9d55" ${o}/><path d="M4 22c3 0 3 3 6 3s3-3 6-3 3 3 6 3 3-3 6-3 3 3 8 1" fill="none" stroke="#5a9a3c" stroke-width="3.400" stroke-linecap="round"/><path d="M6 19h28" stroke="#d9442b" stroke-width="3.600" stroke-linecap="round"/><path d="M5 16C5 9 12 7 20 7s15 2 15 9z" fill="#dc9d55" ${o}/><path d="M14 11l2 .6M21 10.500l2 .4M27 12.500l1.500.5" stroke="#fff" stroke-width="1.600" stroke-linecap="round"/>`,
 bowl:`<path d="M10 19c1-5 5-6 8-4 2-4 9-4 11 4z" fill="#f28a6b" ${o}/><path d="M22 18c0-4 3-6 7-6 0 4-2 6-4 6z" fill="#5a9a3c" ${o}/><path d="M5 19h30c0 8-5 13-11 13h-8C10 32 5 27 5 19z" fill="#3f6fb5" ${o}/>`,

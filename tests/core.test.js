@@ -47,3 +47,12 @@ test('progression adds weight only when all sets hit the top of the range', () =
   assert.equal(C.suggestLoad(h(12), it).w, 145); assert.equal(C.suggestLoad(h(10), it).w, 135);
 });
 test('dates stay local across daylight saving', () => { assert.equal(C.addDays('2026-03-08', 1), '2026-03-09'); assert.equal(C.addDays('2026-12-31', 1), '2027-01-01'); });
+
+test('streaks: today can still be pending, gaps end them, best is kept, weeks work across a new year', () => {
+  assert.deepEqual(C.streak(['2026-12-28', '2026-12-29'], '2026-12-30'), { n: 2, best: 2 });
+  assert.deepEqual(C.streak(['2026-12-28', '2026-12-29', '2026-12-30'], '2026-12-30'), { n: 3, best: 3 });
+  assert.deepEqual(C.streak(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-28'], '2026-12-30'), { n: 0, best: 3 });
+  assert.deepEqual(C.streak([], '2026-12-30'), { n: 0, best: 0 });
+  assert.deepEqual(C.streak(['2026-12-22', '2027-01-01', '2027-01-02', '2027-01-05'].map(C.weekOf), C.weekOf('2027-01-05'), 7), { n: 3, best: 3 });
+  assert.deepEqual(C.streak(['2026-03-07', '2026-03-08', '2026-03-09'], '2026-03-09'), { n: 3, best: 3 }); // clock change
+});

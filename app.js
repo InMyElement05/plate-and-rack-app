@@ -70,11 +70,21 @@ document.addEventListener('toggle', e => {
 }, true);
 
 const ART = ['egg', 'sand', 'bowl', 'apple'];
+const goalOf = d => T().target + (T().addBurn ? burned(d) : 0);
+const streaks = () => { const now = C.iso(), past = l => l.filter(d => d <= now); return {
+  food: C.streak(past(Object.keys(days).filter(d => days[d].length)), now), gym: C.streak(past(K.workouts.map(w => w.date)).map(C.weekOf), C.weekOf(now), 7) }; };
+const count = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+// The last seven days, or the seven leading up to an older day being viewed.
+function strip() {
+  const now = C.iso(), end = day > now || day <= C.addDays(now, -7) ? day : now, wd = new Set(K.workouts.map(w => w.date));
+  return `<div class="wk num">${Array.from({ length: 7 }, (_, i) => C.addDays(end, i - 6)).map(d => { const k = total(entries(d)).k, g = goalOf(d), x = C.parseISO(d);
+    return `<button data-a="goday" data-v="${d}" ${d === day ? 'aria-current="date"' : ''} aria-label="${x.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}, ${k ? `${fmt(k)} of ${fmt(g)} calories${k > g ? ', over target' : ''}` : 'nothing logged'}${wd.has(d) ? ', workout' : ''}"><span>${x.toLocaleDateString('en-US', { weekday: 'narrow' })}</span><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17.500"/>${k ? `<circle class="p ${k > g ? 'ov' : ''}" cx="20" cy="20" r="17.500" pathLength="100" stroke-dasharray="${Math.min(100, k / g * 100)} 100"/>` : ''}<circle class="c" cx="20" cy="20" r="12.500"/><text x="20" y="25" text-anchor="middle">${x.getDate()}</text></svg><u style="${wd.has(d) ? '' : 'visibility:hidden'}"></u></button>`; }).join('')}</div>`;
+}
 function vToday() {
-  const list = entries(day), t = total(list), b = burned(day), goal = T().target + (T().addBurn ? b : 0), left = goal - t.k, scale = Math.max(goal, t.k, 1), p = C.parseISO(day), m = T().macros;
+  const list = entries(day), t = total(list), b = burned(day), goal = goalOf(day), s = streaks(), left = goal - t.k, scale = Math.max(goal, t.k, 1), p = C.parseISO(day), m = T().macros;
   const per = MEALS.map((_, i) => total(list.filter(e => e.meal === i)).k), past = entries(C.addDays(day, -1));
   $('#head').innerHTML = `<div class="r"><b>${day === C.iso() ? 'Today' : p.toLocaleDateString('en-US', { weekday: 'long' })}</b><span class="dt">${icon('back', 'prev', 'Previous day')}<button class="g cb" data-a="cal" aria-label="Open calendar, ${dayName(day)}">${svg('cal')}${p.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</button>${icon('fwd', 'next', 'Next day')}</span></div>
-    <h1 class="num">${fmt(Math.abs(left))} ${left >= 0 ? 'left' : 'over'}</h1>
+    ${strip()}<div class="r"><h1 class="num">${fmt(Math.abs(left))} ${left >= 0 ? 'left' : 'over'}</h1>${s.food.best || s.gym.best ? `<button class="fl num" data-a="streaks" aria-label="Streaks: ${count(s.food.n, 'day')} of food logged in a row">${drawing('flame')}${count(s.food.n, 'day')}</button>` : ''}</div>
     <div class="day" role="img" aria-label="${t.k} of ${goal} calories eaten">${per.map(k => k ? `<i style="width:${k / scale * 100}%"></i>` : '').join('')}${left < 0 ? `<u style="left:${goal / scale * 100}%"></u>` : ''}</div>`;
   $('#main').innerHTML = `${T().profile || T().manual ? '' : '<p class="tip">2,000 a day is a placeholder. <button class="txt" data-a="setup">Work out my target</button></p>'}<div class="all"><button class="g" data-a="foldall"></button></div>
     ${MEALS.map((name, i) => { const l = list.filter(e => e.meal === i); return sec(`~f${i}:${day}`, name, per[i] ? fmt(per[i]) : '',
@@ -90,10 +100,10 @@ const folds = () => [...document.querySelectorAll('#main details[data-k^="~f"]')
 const foldLabel = () => { const b = $('[data-a=foldall]'); if (b) b.textContent = folds().some(d => d.open) ? 'Collapse all' : 'Open all'; };
 
 function calendar(month) {
-  const [y, m] = month.split('-').map(Number), n = new Date(y, m, 0).getDate(), pad = new Date(y, m - 1, 1).getDay(), now = C.iso(), goal = T().target;
+  const [y, m] = month.split('-').map(Number), n = new Date(y, m, 0).getDate(), pad = new Date(y, m - 1, 1).getDay(), now = C.iso();
   const ds = Array.from({ length: n }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`), eat = ds.map(d => total(entries(d)).k), on = eat.filter(Boolean), wd = new Set(K.workouts.map(w => w.date)), nw = K.workouts.filter(w => w.date.startsWith(month)).length;
   ctx.month = month;
-  show(new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }), `<div class="cal num">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(x => `<span class="g" aria-hidden="true">${x}</span>`).join('')}${'<span></span>'.repeat(pad)}${ds.map((d, i) => `<button data-a="calday" data-v="${d}" class="${d === now ? 'now' : ''}" ${d === day ? 'aria-current="date"' : ''} aria-label="${C.parseISO(d).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}${eat[i] ? `, ${fmt(eat[i])} calories${eat[i] > goal ? ', over target' : ''}` : ''}${wd.has(d) ? ', workout' : ''}"><b>${i + 1}</b><i class="${eat[i] > goal ? 'ov' : ''}" style="${eat[i] ? `--w:${Math.min(100, eat[i] / goal * 100)}%` : 'visibility:hidden'}"></i><u style="${wd.has(d) ? '' : 'visibility:hidden'}"></u></button>`).join('')}</div>
+  show(new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }), `<div class="cal num">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(x => `<span class="g" aria-hidden="true">${x}</span>`).join('')}${'<span></span>'.repeat(pad)}${ds.map((d, i) => `<button data-a="calday" data-v="${d}" class="${d === now ? 'now' : ''}" ${d === day ? 'aria-current="date"' : ''} aria-label="${C.parseISO(d).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}${eat[i] ? `, ${fmt(eat[i])} calories${eat[i] > goalOf(d) ? ', over target' : ''}` : ''}${wd.has(d) ? ', workout' : ''}"><b>${i + 1}</b><i class="${eat[i] > goalOf(d) ? 'ov' : ''}" style="${eat[i] ? `--w:${Math.min(100, eat[i] / goalOf(d) * 100)}%` : 'visibility:hidden'}"></i><u style="${wd.has(d) ? '' : 'visibility:hidden'}"></u></button>`).join('')}</div>
     <p class="key g"><span><i></i>Calories</span><span><i class="ov"></i>Over target</span><span><u></u>Workout</span></p>
     <p class="num">${on.length ? `${fmt(on.reduce((a, b) => a + b, 0) / on.length)} a day over ${on.length} logged ${on.length === 1 ? 'day' : 'days'}` : 'Nothing logged this month'}${nw ? `, ${nw} ${nw === 1 ? 'workout' : 'workouts'}` : ''}.</p>
     <div class="r"><button class="sec" data-a="calmove" data-v="-1" aria-label="Previous month">Previous</button><button class="sec" data-a="calmove" data-v="1" aria-label="Next month">Next</button></div>${day !== now || month !== now.slice(0, 7) ? '<button class="add" data-a="gotoday">Back to today</button>' : ''}`);
@@ -359,7 +369,10 @@ const A = {
   signout: () => show('Sign out', `<p>On your own phone, keep the log here. On a borrowed or shared computer, clear it.</p><button class="pri" data-a="outkeep">Sign out and keep my log here</button><button class="sec" data-a="outclear">Sign out and clear this device</button>`),
   outkeep: async () => { await Sync.signOut(); close(); redraw(); toast('Signed out.'); },
   outclear: async () => { toast('Syncing first…'); if (!await Sync.run() || Sync.unsynced()) return toast(Sync.status.error ? 'Couldn’t sync, so nothing was cleared. ' + Sync.status.error : 'Still syncing, so nothing was cleared. Try again in a moment.'); await Sync.signOut(); await replaceAll({}); location.reload(); },
-  tab: v => { tab = v; if (v === 'today') day = C.iso(); render(); scrollTo(0, 0); }, close, prev: () => { day = C.addDays(day, -1); render(); }, next: () => { day = C.addDays(day, 1); render(); }, gotoday: () => { day = C.iso(); if (sheet.open) close(); render(); }, cal: () => calendar(day.slice(0, 7)), calday: v => { day = v; close(); render(); scrollTo(0, 0); },
+  tab: v => { tab = v; if (v === 'today') day = C.iso(); render(); scrollTo(0, 0); }, close, prev: () => { day = C.addDays(day, -1); render(); }, next: () => { day = C.addDays(day, 1); render(); }, goday: v => { day = v; render(); document.querySelector(`.wk [data-v="${v}"]`)?.focus(); },
+  streaks: () => { const s = streaks(), now = C.iso(), row = (i, name, x, w, hint) => `<div>${drawing(i)}<span>${name}<small class="g">${hint}</small></span><span class="num">${count(x.n, w)}<small class="g">Best ${x.best}</small></span></div>`;
+    show('Streaks', `<div class="menu stk">${row('apple', 'Food logged', s.food, 'day', entries(now).length ? 'Today’s in' : s.food.n ? 'Log today to keep it' : 'Log today to start one')}${row('db', 'Worked out', s.gym, 'week', K.workouts.some(w => C.weekOf(w.date) === C.weekOf(now)) ? 'This week’s in' : s.gym.n ? 'Work out this week to keep it' : 'Work out this week to start one')}</div><p class="g">Log any food in a day, or do one workout in a week (Sunday to Saturday), and it counts.</p>`); },
+  gotoday: () => { day = C.iso(); if (sheet.open) close(); render(); }, cal: () => calendar(day.slice(0, 7)), calday: v => { day = v; close(); render(); scrollTo(0, 0); },
   calmove: v => { const [y, m] = ctx.month.split('-').map(Number); calendar(C.iso(new Date(y, m - 1 + Number(v), 1)).slice(0, 7)); document.querySelector(`[data-a=calmove][data-v="${v}"]`).focus(); },
   foldall: () => { const l = folds(), v = !l.some(d => d.open); l.forEach(d => { d.open = v; }); }, goday: v => { day = v; tab = 'today'; render(); scrollTo(0, 0); },
   add: v => addFood(+v), scan, quick,

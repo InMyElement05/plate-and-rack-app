@@ -32,6 +32,14 @@ export const iso = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const parseISO = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 export const addDays = (s, n) => { const d = parseISO(s); d.setDate(d.getDate() + n); return iso(d); };
+// Runs of dates exactly `step` days apart. The current step isn't over yet, so missing it doesn't end a streak.
+export function streak(dates, now, step = 1) {
+  const on = new Set(dates); let n = 0, best = 0, d = on.has(now) ? now : addDays(now, -step);
+  for (; on.has(d); d = addDays(d, -step)) n++;
+  for (const s of on) if (!on.has(addDays(s, -step))) { let k = 0; for (let e = s; on.has(e); e = addDays(e, step)) k++; best = Math.max(best, k); }
+  return { n, best };
+}
+export const weekOf = s => addDays(s, -parseISO(s).getDay()); // the Sunday it starts on
 
 // ---------- foods ----------
 // Food shape: { id, src, name, brand, n:{k,p,c,f} per 100 g (or ml), por:[{l, g}], u:'g'|'ml', noG }
