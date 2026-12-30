@@ -81,9 +81,14 @@ const title = s => {
   return s && s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s(/-])([a-z])/g, (_, a, b) => a + b.toUpperCase()) : s;
 };
 
+// Fiber, sugar, saturated fat (g) and sodium (mg). null means the source doesn't say, which is not the same as none.
+export const MORE = ['fi', 'su', 'sa', 'na'];
+const some = (v, x = 1) => v == null || v === '' || !(Number(v) >= 0) ? null : r1(Number(v) * x);
 export function nutrition(food, grams, qty = 1) {
   const x = grams * qty / 100;
-  return { k: Math.round(food.n.k * x), p: r1(food.n.p * x), c: r1(food.n.c * x), f: r1(food.n.f * x) };
+  const o = { k: Math.round(food.n.k * x), p: r1(food.n.p * x), c: r1(food.n.c * x), f: r1(food.n.f * x) };
+  for (const k of MORE) if (food.n[k] != null) o[k] = k === 'na' ? Math.round(food.n[k] * x) : r1(food.n[k] * x);
+  return o;
 }
 
 export function parseUSDA(f) {
@@ -104,7 +109,7 @@ export function parseUSDA(f) {
       por.push({ l: m.disseminationText, g: r1(m.gramWeight) });
   return {
     id: 'u' + f.fdcId, src: 'USDA', name: title(f.description), brand: title(f.brandName || f.brandOwner),
-    type: f.dataType, u, n: { k: r1(k), p: r1(p), c: r1(c), f: r1(fat) }, por: por.slice(0, 12),
+    type: f.dataType, u, n: { k: r1(k), p: r1(p), c: r1(c), f: r1(fat), fi: some(v[1079]), su: some(v[2000] ?? v[1063]), sa: some(v[1258]), na: some(v[1093]) }, por: por.slice(0, 12),
   };
 }
 
@@ -127,15 +132,15 @@ export function parseOFF(p, code) {
     id: 'o' + (p.code || code), src: 'Open Food Facts', name: title(name),
     brand: String(Array.isArray(p.brands) ? p.brands[0] || '' : p.brands || '').split(',')[0].trim(),
     u: /\d\s*(ml|cl|fl)/i.test(p.serving_size || '') ? 'ml' : 'g',
-    n: { k: r1(k), p: r1(n.proteins_100g), c: r1(n.carbohydrates_100g), f: r1(n.fat_100g) },
+    n: { k: r1(k), p: r1(n.proteins_100g), c: r1(n.carbohydrates_100g), f: r1(n.fat_100g), fi: some(n.fiber_100g), su: some(n.sugars_100g), sa: some(n['saturated-fat_100g']), na: some(n.sodium_100g, 1000) },
     por: g > 0 ? [{ l: '1 serving', g: r1(g) }] : [],
   };
 }
 
 export const portions = f => f.noG ? f.por : [...f.por, { l: `100 ${f.u || 'g'}`, g: 100 }, { l: f.u === 'ml' ? 'ml' : 'grams', g: 1 }, ...(f.u === 'ml' ? [] : [{ l: 'oz', g: 28.35 }])];
 
-export const staples = () => STAPLES.map(([name, k, p, c, f, l, g], i) =>
-  ({ id: 's' + i, src: 'Built in', name, brand: '', u: 'g', n: { k, p, c, f }, por: [{ l, g }] }));
+export const staples = () => STAPLES.map(([name, k, p, c, f, l, g, fi, su, sa, na], i) =>
+  ({ id: 's' + i, src: 'Built in', name, brand: '', u: 'g', n: { k, p, c, f, fi, su, sa, na }, por: [{ l, g }] }));
 
 export function matchFoods(list, q, max = 12) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);

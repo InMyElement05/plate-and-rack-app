@@ -42,6 +42,15 @@ export async function byBarcode(code, key) {
   if (!asked) throw err;
   return null;
 }
+// Fiber and the rest for foods saved before the app kept them: up to 20 USDA foods in one request, and a few barcodes.
+export async function refill(ids, key) {
+  const out = new Map(), u = ids.filter(i => /^u\d+$/.test(i)).slice(0, 20), o = ids.filter(i => /^o\d+$/.test(i)).slice(0, 8);
+  await Promise.allSettled([
+    u.length && get(`${USDA}foods?${new URLSearchParams({ api_key: key || 'DEMO_KEY', fdcIds: u.map(i => i.slice(1)).join(',') })}`).then(l => l.forEach(x => { const f = parseUSDA(x); if (f) out.set(f.id, f.n); })),
+    ...o.map(i => get(`${OFF}api/v2/product/${i.slice(1)}.json?fields=${FIELDS}`).then(j => { const f = j.product && parseOFF(j.product, i.slice(1)); if (f) out.set(i, f.n); })),
+  ]);
+  return out;
+}
 export const explain = e => e?.status === 429 || e?.status === 403
   ? 'The shared USDA key has hit its limit, or your key was refused. Add your own free key in Settings. Barcodes, common foods and your own foods still work.'
   : navigator.onLine === false ? 'You are offline. Built-in and recent foods still work.' : 'The food database did not answer. Try again in a moment.';

@@ -3,6 +3,7 @@ import * as Api from './foods-api.js';
 import { demo, play, pause } from './demo.js';
 import * as Sync from './sync.js';
 import { push, why, turnOn, turnOff, check, stalled } from './push.js';
+import * as N from './nutrition.js';
 import { REMINDERS, DAYS, prefs } from './reminders.js';
 import { loadAll, put, del, replaceAll } from './store.js';
 import { drawing, figure } from './art.js';
@@ -20,7 +21,7 @@ const icon = (n, a, label) => `<button class="ic" data-a="${a}" aria-label="${la
 try { localStorage.removeItem('look'); } catch { /* storage blocked */ }
 
 const K = {
-  settings: { target: 2000, macros: C.macroTargets(2000, 160), profile: null, key: '', addBurn: false, nudges: true, nudged: '', notify: {}, restAlert: true, equipment: EQUIPMENT.map(e => e[0]), open: {}, gen: { goal: 'muscle', minutes: 45, level: 0 } },
+  settings: { target: 2000, macros: C.macroTargets(2000, 160), profile: null, key: '', addBurn: false, nudges: true, nudged: '', notify: {}, restAlert: true, skip: [], equipment: EQUIPMENT.map(e => e[0]), open: {}, gen: { goal: 'muscle', minutes: 45, level: 0 } },
   custom: [], recent: [], workouts: [], weights: {}, active: null,
 };
 let photos = [], days = {}, tab = 'today', day = C.iso(), plan = null;
@@ -95,7 +96,7 @@ function vToday() {
       l.map(e => `<button class="it" data-a="edit" data-v="${e.id}"><span>${esc(e.food.name)} <span class="g">${esc(amount(e))}</span></span><span class="num">${fmt(e.k)}</span></button>`).join('') +
       `<button class="add" data-a="add" data-v="${i}">Add to ${name.toLowerCase()}</button>` + (!l.length && past.some(e => e.meal === i) ? `<button class="add" data-a="copy" data-v="${i}">Copy from the day before</button>` : ''),
       { sub: l.length ? l.map(e => e.food.name.split(',')[0]).join(', ') : 'Nothing yet', art: ART[i] }); }).join('')}
-    ${sec('~f4:' + day, 'Protein, carbs and fat', '', [['Protein', 'p'], ['Carbs', 'c'], ['Fat', 'f']].map(([l, k]) => `<div class="m num"><span>${l}</span><i style="--w:${Math.min(100, t[k] / (m[k] || 1) * 100)}%"></i><span class="g">${fmt(t[k])} of ${m[k]} g</span></div>`).join(''))}
+    ${sec('~f4:' + day, 'Nutrition', '', nutriRows(N.sum(list), N.goals(goal, m)))}
     ${b ? `<p class="g num">${fmt(b)} calories burned in workouts${T().addBurn ? ', added to your target' : ''}.</p>` : ''}`;
   foldLabel();
 }
@@ -103,6 +104,14 @@ function vToday() {
 const folds = () => [...document.querySelectorAll('#main details[data-k^="~f"]')];
 const foldLabel = () => { const b = $('[data-a=foldall]'); if (b) b.textContent = folds().some(d => d.open) ? 'Collapse all' : 'Open all'; };
 
+// One line per nutrient. A plus sign means some of the food didn't list it, so the real number is higher.
+function nutriRows(t, g) {
+  let part = false;
+  return N.NUTRIENTS.map(({ k, name, u, limit }) => {
+    const v = t[k], p = t.known[k] < 0.98, over = limit && v > g[k], none = t.k > 0 && t.known[k] === 0; part ||= p;
+    return `<div class="m nu num"><span>${name}</span>${g[k] ? `<i class="${over ? 'ov' : ''}" style="--w:${Math.min(100, v / g[k] * 100)}%"></i>` : '<b></b>'}<span class="g">${none ? 'Not listed' : `${fmt(v)}${p ? '+' : ''}${g[k] ? (limit ? ' / ' : ' of ') + fmt(g[k]) : ''} ${u}`}</span></div>`;
+  }).join('') + `<p class="g">Saturated fat and sodium are limits, so lower is better.${part ? ' A plus means some foods didn’t list it.' : ''}</p>`;
+}
 function calendar(month) {
   const [y, m] = month.split('-').map(Number), n = new Date(y, m, 0).getDate(), pad = new Date(y, m - 1, 1).getDay(), now = C.iso();
   const ds = Array.from({ length: n }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`), eat = ds.map(d => total(entries(d)).k), on = eat.filter(Boolean), wd = new Set(K.workouts.map(w => w.date)), nw = K.workouts.filter(w => w.date.startsWith(month)).length;
@@ -190,6 +199,7 @@ document.addEventListener('input', e => {
   if (s && K.active) { const [i, j] = s.dataset.set.split('.'); K.active.items[i].log[j][s.dataset.f] = s.value; save('active'); }
 });
 function foodSheet(food, o = {}) {
+  food = N.full(food);
   ctx = { ...ctx, food, edit: null, ...o };
   ctx.pors = C.portions(food); ctx.pi = o.pi ?? 0; ctx.qty = o.qty ?? 1;
   drawFood();
@@ -200,13 +210,13 @@ function foodSheet(food, o = {}) {
 }
 function drawFood() {
   const f = ctx.food;
-  show(f.name, `<p class="g">${esc([f.brand, f.src].filter(Boolean).join(', '))}</p><div class="kcal"><span class="big num" id="fk"></span><span>calories</span></div><p id="fm" class="num"></p>
+  show(f.name, `<p class="g">${esc([f.brand, f.src].filter(Boolean).join(', '))}</p><div class="kcal"><span class="big num" id="fk"></span><span>calories</span></div><p id="fm" class="num"></p><p id="fx" class="g num"></p>
     <div class="two"><label>How many<input id="qty" type="number" inputmode="decimal" min="0" step="any" value="${ctx.qty}"></label><label>Portion<select id="por">${ctx.pors.map((p, i) => `<option value="${i}" ${i === ctx.pi ? 'selected' : ''}>${esc(p.l)}${p.g !== 1 && !f.noG && !/^100 /.test(p.l) && p.l !== 'oz' ? ` (${p.g} ${f.u || 'g'})` : ''}</option>`).join('')}</select></label></div>
     <div class="chips" role="group" aria-label="Meal">${MEALS.map((m, i) => `<button data-a="meal" data-v="${i}" aria-pressed="${i === ctx.meal}">${m}</button>`).join('')}</div>
     <button class="pri wide" data-a="savefood">${ctx.edit ? 'Save changes' : 'Add to ' + MEALS[ctx.meal].toLowerCase()}</button>${ctx.edit ? '<button class="del wide" data-a="delfood">Remove from log</button>' : ''}${f.id[0] === 'c' && !ctx.edit && K.custom.some(x => x.id === f.id) ? '<button class="del wide" data-a="delcustom">Delete this food</button>' : ''}`, { back: ctx.edit ? '' : 'backsearch' });
   foodNums();
 }
-function foodNums() { const n = C.nutrition(ctx.food, ctx.pors[ctx.pi].g, ctx.qty > 0 ? ctx.qty : 0); $('#fk').textContent = fmt(n.k); $('#fm').textContent = `${n.p} g protein, ${n.c} g carbs, ${n.f} g fat`; }
+function foodNums() { const n = C.nutrition(ctx.food, ctx.pors[ctx.pi].g, ctx.qty > 0 ? ctx.qty : 0); $('#fk').textContent = fmt(n.k); $('#fm').textContent = `${n.p} g protein, ${n.c} g carbs, ${n.f} g fat`; const x = [[n.fi, 'g fiber'], [n.su, 'g sugar'], [n.sa, 'g saturated fat'], [n.na, 'mg sodium']].filter(y => y[0] != null); $('#fx').textContent = x.map(([v, l]) => `${fmt(v)} ${l}`).join(', '); }
 function saveFood() {
   if (!(ctx.qty > 0) || ctx.qty > 10000) return toast('Enter an amount above zero.');
   const por = ctx.pors[ctx.pi], { asked, ...food } = ctx.food;
@@ -220,7 +230,7 @@ function saveFood() {
 }
 function customForm(name = '') {
   show('Enter my own', `<p class="g">Copy the numbers from the label. Only the name and calories are needed.</p><form id="cf" class="sh" style="padding:0"><label>Name<input id="cn" required maxlength="80" value="${esc(name)}"></label><label>Serving<input id="cs" maxlength="40" value="1 serving"></label>
-    <div class="two"><label>Calories<input id="ck" type="number" inputmode="decimal" min="0" max="10000" step="any" required></label><label>Protein, g<input id="cp" type="number" inputmode="decimal" min="0" max="1000" step="any"></label><label>Carbs, g<input id="cc" type="number" inputmode="decimal" min="0" max="1000" step="any"></label><label>Fat, g<input id="cfa" type="number" inputmode="decimal" min="0" max="1000" step="any"></label></div><button class="pri">Save food</button></form>`, { back: 'backsearch' });
+    <div class="two"><label>Calories<input id="ck" type="number" inputmode="decimal" min="0" max="10000" step="any" required></label><label>Protein, g<input id="cp" type="number" inputmode="decimal" min="0" max="1000" step="any"></label><label>Carbs, g<input id="cc" type="number" inputmode="decimal" min="0" max="1000" step="any"></label><label>Fat, g<input id="cfa" type="number" inputmode="decimal" min="0" max="1000" step="any"></label></div><details class="more"><summary>Fiber, sugar and sodium</summary><div class="two">${[['cfi', 'Fiber, g'], ['csu', 'Sugar, g'], ['csa', 'Saturated fat, g'], ['cna', 'Sodium, mg']].map(([i, l]) => `<label>${l}<input id="${i}" type="number" inputmode="decimal" min="0" max="${i === 'cna' ? 20000 : 1000}" step="any"></label>`).join('')}</div></details><button class="pri">Save food</button></form>`, { back: 'backsearch' });
 }
 let reader, scanRun = 0;
 function stopScan() { scanRun++; try { reader?.reset(); } catch { /* already stopped */ } reader = null; }
@@ -345,7 +355,31 @@ function nudge() {
         : `Right now you’re heading for around <b>${r.m6} lb</b> by ${later(182)}.${t ? ` Hit your ${fmt(T().target)} calorie target most days and it’s closer to <b>${t.m6} lb</b>.` : ''}`}</p>${outTable(o)}<p class="g">Estimates. Real weight bounces around from day to day.</p><button class="pri" data-a="close">${good ? 'Nice' : 'Got it'}</button>`);
   }, 700);
 }
+// Suggestions from the last two weeks of full days.
+const eating = () => N.analyze(days, { target: T().target, macros: T().macros, today: C.iso(), skip: T().skip });
+function vEating(a) {
+  if (!a.ready) return `<p class="g">Log ${a.need} full days and you’ll see what you’re getting enough of, what’s low, and foods that would help. ${a.n ? `You have ${a.n} so far. ` : ''}Today counts once it’s over.</p>`;
+  ctx.ideas = a.tips.flatMap(t => t.add || []); let i = 0;
+  return `<p class="g">Your average over ${a.n} full days in the last two weeks.</p>${nutriRows({ ...a.avg, known: a.known }, a.goals)}
+    ${a.known.fi < 0.7 ? '<p class="g">Too many of your foods don’t list fiber to judge it yet.</p>' : ''}${a.wins.length ? `<p>On track: ${a.wins.join(', ')}.</p>` : ''}
+    ${a.tips.map(t => `<div class="tip"><h3>${t.title}</h3><p>${esc(t.body)}</p>${(t.add || []).map(x => { const n = i++; return `<div class="it num"><button class="gr" data-a="idea" data-v="${n}"><span>${esc(x.food.name)}<small>${esc(x.l)}${x.own ? ', you already eat this' : ''}</small></span></button><span>+${fmt(x.v)} g</span><button class="ic g" data-a="noidea" data-v="${n}" aria-label="Don’t suggest ${esc(x.food.name)}">${svg('x')}</button></div>`; }).join('')}</div>`).join('') || '<p>Nothing to fix right now. Keep eating like this.</p>'}
+    <p class="g">General guidance for healthy adults. If your doctor has told you something different, go with that.</p>`;
+}
+// Foods saved before fiber was tracked get looked up once per visit.
+let refilled = false;
+async function refillFoods() {
+  if (refilled || navigator.onLine === false) return; refilled = true;
+  const old = f => f?.id && /^[uo]\d+$/.test(f.id) && f.n && !('fi' in f.n), from = C.addDays(C.iso(), -14);
+  const ids = [...new Set([...Object.keys(days).filter(d => d >= from).sort().reverse().flatMap(d => days[d].map(e => e.food)), ...recents()].filter(old).map(f => f.id))];
+  if (!ids.length) return;
+  const got = await Api.refill(ids, T().key); if (!got.size) return;
+  const add = f => { if (!old(f) || !got.has(f.id)) return f; const { fi, su, sa, na } = got.get(f.id); return { ...f, n: { ...f.n, fi, su, sa, na } }; };
+  for (const d in days) if (days[d].some(e => old(e.food) && got.has(e.food.id))) { days[d] = days[d].map(e => ({ ...e, food: add(e.food) })); save('day:' + d); }
+  if (recents().some(f => old(f) && got.has(f.id))) { K.recent = K.recent.map(x => ({ ...x, food: add(x.food) })); save('recent'); }
+  if (!typing() && !sheet.open) redraw();
+}
 function vProgress() {
+  const eat = eating(); refillFoods().catch(() => {});
   const o = outlook(), far = o.rows[0]?.m6;
   const end = C.iso(), wk = Array.from({ length: 7 }, (_, i) => C.addDays(end, i - 6)), v = wk.map(d => total(entries(d)).k), logged = v.filter(Boolean), max = Math.max(1, ...v);
   const avg = logged.length ? logged.reduce((a, b) => a + b, 0) / logged.length : 0, w7 = K.workouts.filter(w => w.date >= wk[0]), wd = Object.keys(K.weights).sort(), ch = wd.length > 1 ? K.weights[wd.at(-1)] - K.weights[wd[0]] : 0;
@@ -353,6 +387,7 @@ function vProgress() {
   head('Progress', '', wd.length ? `${K.weights[wd.at(-1)]} lb` : 'No weight yet', ch ? `${ch < 0 ? 'Down' : 'Up'} ${Math.abs(ch).toFixed(1)} since ${C.parseISO(wd[0]).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : '');
   const lb = w7.reduce((s, w) => s + C.volume(w), 0);
   $('#main').innerHTML = `${sec('week', 'This week', avg ? `${fmt(avg)} a day` : '', `<div class="cols num">${wk.map((d, i) => `<button data-a="goday" data-v="${d}" aria-label="${dayName(d)}: ${v[i]} calories">${v[i] ? fmt(v[i]) : ''}<i style="height:${v[i] / max * 86}px"></i>${C.parseISO(d).toLocaleDateString('en-US', { weekday: 'short' })}</button>`).join('')}</div>${w7.length ? `<p class="g num">${w7.length} ${w7.length === 1 ? 'workout' : 'workouts'}${lb ? `, ${fmt(lb)} lb lifted` : ''}</p>` : ''}`, { def: true })}
+    ${sec('eat', 'How I’m eating', eat.ready ? eat.tips[0]?.short || 'On track' : '', vEating(eat))}
     ${sec('weight', 'Weight', '', `${wd.length > 1 ? '<svg class="ch" id="wc" role="img" aria-label="Weight over time"></svg><p id="wtip" class="g num" role="status"></p>' : ''}<form id="wf" class="row"><input id="wt" class="gr" type="number" inputmode="decimal" min="50" max="900" step="0.1" required placeholder="Today’s weight, lb" aria-label="Weight today in pounds"><button class="pri">Save</button></form>
       ${[...wd].reverse().slice(0, 10).map(d => `<div class="it num"><span>${dayName(d)}</span><span>${K.weights[d]} lb</span><button class="ic g" data-a="delw" data-v="${d}" aria-label="Delete ${dayName(d)}">${svg('x')}</button></div>`).join('')}`, { def: true })}
     ${sec('ahead', 'Where I’m headed', far ? `${far} lb in 6 months` : '', vAhead(o))}
@@ -424,6 +459,8 @@ function setup() {
 // ---------- actions ----------
 const gen = (k, v) => { T().gen[k] = v; plan = null; save('settings'); redraw(); };
 const A = {
+  idea: v => { const x = ctx.ideas[v]; tab = 'today'; day = C.iso(); render(); ctx = { meal: mealNow(), q: '', remote: null }; foodSheet(x.food, { pi: Math.max(0, C.portions(x.food).findIndex(p => p.l === x.por)), qty: x.qty }); },
+  noidea: v => { const n = ctx.ideas[v].food.name, set = l => { T().skip = l; save('settings'); redraw(); }, was = T().skip; set([...was, n]); toast(`Won’t suggest ${n} again.`, () => set(was)); },
   nday: v => { const [id, d] = v.split('.'), l = prefs(T().notify)[id].days, n = +d; setNotify(id, { days: l.includes(n) ? l.filter(x => x !== n) : [...l, n].sort() }); redraw(); document.querySelector(`[data-v="${v}"]`)?.focus(); },
   pause,
   syncnow: async b => { toast('Syncing…'); toast(await Sync.run() ? 'All synced.' : Sync.status.error || 'Still working on it.'); },
@@ -484,7 +521,7 @@ const FORMS = {
   lf: async f => { const b = f.querySelector('.pri'), e = val('le').trim(), p = val('lp'); b.disabled = true; b.textContent = 'Signing in…'; try { const ok = await Sync.signIn(e, p); document.activeElement?.blur(); redraw(); toast(ok ? 'Signed in and synced.' : Sync.status.error || 'Signed in.'); } catch (x) { b.disabled = false; b.textContent = 'Sign in'; toast(Sync.explain(x)); } },
   picf: async () => { const p = ctx.pic, isNew = !photos.includes(p); Object.assign(p, { date: val('pd'), lb: num('plb') || null }); try { await put('photo:' + p.id, p); } catch { return toast('Could not save the picture. Your phone may be out of space.'); } if (isNew) photos.push(p); Sync.soon(); close(); tab = 'progress'; setOpen('pics', true); render(); toast(isNew ? 'Picture saved.' : 'Saved.'); },
   sf: () => { ctx.q = val('q'); clearTimeout(deb); $('#q').blur(); remote(); }, bf: () => lookup(val('bc')),
-  cf: () => { const f = { id: 'c' + uid(), src: 'My food', name: val('cn').trim(), brand: '', noG: true, n: { k: num('ck'), p: num('cp'), c: num('cc'), f: num('cfa') }, por: [{ l: val('cs').trim() || '1 serving', g: 100 }] }; K.custom = [f, ...K.custom]; save('custom'); foodSheet(f); },
+  cf: () => { const f = { id: 'c' + uid(), src: 'My food', name: val('cn').trim(), brand: '', noG: true, n: { k: num('ck'), p: num('cp'), c: num('cc'), f: num('cfa'), ...Object.fromEntries([['fi', 'cfi'], ['su', 'csu'], ['sa', 'csa'], ['na', 'cna']].map(([k, i]) => [k, val(i) === '' ? null : num(i)])) }, por: [{ l: val('cs').trim() || '1 serving', g: 100 }] }; K.custom = [f, ...K.custom]; save('custom'); foodSheet(f); },
   pf: () => { const p = { sex: val('ps'), age: num('pa'), inches: num('ph') * 12 + num('pi'), lb: num('pw'), activity: val('pc'), rate: num('pr') }, r = C.calorieTarget(p); Object.assign(T(), { profile: p, target: r.kcal, macros: C.macroTargets(r.kcal, p.lb) }); save('settings'); K.weights[C.iso()] = p.lb; save('weights'); render();
     show('Your target', `<div class="kcal"><span class="big num">${fmt(r.kcal)}</span><span>calories a day</span></div><p>You burn about ${fmt(r.maintain)} a day.</p>${r.minor ? '<p>Under 18, this app only sets a maintenance target. Talk to a doctor before cutting calories.</p>' : r.floored ? '<p>The pace you chose would go too low, so I stopped at a safer minimum. Expect slower loss, or ask a doctor or dietitian.</p>' : ''}<button class="pri wide" data-a="close">Done</button>`); },
   tf: () => { T().target = num('tk'); T().macros = { p: num('tp'), c: num('tc'), f: num('tfa') }; T().manual = true; save('settings'); toast('Target saved.'); },
