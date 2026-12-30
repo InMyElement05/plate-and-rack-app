@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { merge, toDocs, fromDoc, pack } from '../merge.js';
+import { merge, mergePic, toDocs, fromDoc, pack } from '../merge.js';
 const e = (id, k = 1) => ({ id, k }), ids = a => a.map(x => x.id).join('');
 test('both devices add: both kept', () => assert.equal(ids(merge('day-2026-01-01', [e('a')], [e('a'), e('b')], [e('a'), e('c')])), 'acb'));
 test('delete on one side sticks, edit beats delete', () => {
@@ -22,4 +22,10 @@ test('documents round trip and ignore which sections are open', () => {
   const d = toDocs(s); assert.equal('open' in d.settings, false); assert.deepEqual(Object.keys(d).slice(4), ['day-2026-01-02', 'wk-2026-01', 'wk-2026-02']);
   fromDoc(s, 'wk-2026-01', []); assert.equal(ids(s.workouts), 'v'); fromDoc(s, 'settings', { target: 5 }); assert.equal(s.settings.open.a, 1);
   assert.equal(pack({ b: 1, a: undefined, c: [{ z: 1, y: 2 }] }), '{"b":1,"c":[{"y":2,"z":1}]}');
+});
+test('pictures: deletes stick, edits beat deletes, restores survive', () => {
+  assert.equal(mergePic('a', '', 'a'), ''); assert.equal(mergePic('a', 'a', ''), ''); // deleted on one side
+  assert.equal(mergePic('a', 'b', ''), 'b'); assert.equal(mergePic('a', '', 'b'), 'b'); // edited elsewhere
+  assert.equal(mergePic(undefined, 'a', ''), 'a'); assert.equal(mergePic(undefined, '', 'a'), 'a'); // no history
+  assert.equal(mergePic('a', 'b', 'c'), 'b');
 });

@@ -25,6 +25,10 @@ export function fromDoc(state, id, value) {
 export const localKey = id => id.startsWith('day-') ? 'day:' + id.slice(4) : id.startsWith('wk-') ? 'workouts' : id;
 export const known = id => /^(settings|custom|recent|weights|day-\d{4}-\d\d-\d\d|wk-\d{4}-\d\d)$/.test(id);
 
+// A picture's details as text, '' when there is no picture. Returns the text to end up with.
+// The image itself never changes, so only the details are ever compared.
+export const mergePic = (base = '', local, remote) => local === base ? remote : remote === base || remote === '' ? local : local === '' ? remote : local;
+
 export function merge(id, base, local, remote, preferRemote = false) {
   const list = isList(id), key = keyOf[id] || (x => x.id), map = v => new Map(list ? (v || []).map(x => [key(x), x]) : Object.entries(v || {}));
   const B = map(base), L = map(local), R = map(remote), out = new Map();

@@ -1,18 +1,20 @@
 // Keeps this device and the cloud in step. The device copy is always written first.
 import * as Cloud from './cloud.js';
-import { merge, pack, toDocs, fromDoc, localKey, known, empty } from './merge.js';
+import { merge, mergePic, pack, toDocs, fromDoc, localKey, known, empty } from './merge.js';
 import { put, putMany, del } from './store.js';
 
-export const status = { auth: null, busy: false, error: '', at: 0 };
-let app, meta = { cursor: '', auth: null, at: 0 }, base = {}, timer, again = false, first = {};
+export const status = { auth: null, busy: false, error: '', at: 0, left: 0 };
+let app, meta = { cursor: '', auth: null, at: 0 }, base = {}, timer, again = false, first = {}, pics = { cursor: '', base: {} };
 const PAUSE = new Error('paused');
 const stored = () => ({ ...meta, auth: meta.auth && { ...meta.auth, token: '', until: 0 } });
 const saveMeta = () => put('sync', stored());
 
-// app: { state(), apply(state, localKeys) -> records to store, changed(), status(), blocked(), defaults }
+// app: { state(), apply(state, localKeys) -> records to store, changed(), status(), blocked(), defaults,
+//   pics() -> [{ id, blob, ... }], picMeta(p) -> text, okPic(id, text), applyPic(id, text, blob) -> record to store, fit(blob) -> blob under 1 MB }
 export function start(a, saved) {
   app = a; first = JSON.parse(pack(toDocs({ ...a.defaults, days: {}, workouts: [] }).settings));
   if (saved.sync) meta = saved.sync;
+  if (saved.pics) pics = saved.pics;
   for (const k in saved) if (k.startsWith('base:')) base[k.slice(5)] = saved[k];
   status.auth = meta.auth; status.at = meta.at;
   addEventListener('online', () => soon(500));
@@ -20,7 +22,7 @@ export function start(a, saved) {
   setInterval(() => { if (!document.hidden) soon(0); }, 60000);
   soon(300);
 }
-export function soon(ms = 2500) { if (!meta.auth) return; clearTimeout(timer); timer = setTimeout(run, ms); }
+export function soon(ms = 2500) { if (!meta.auth) return; clearTimeout(timer); timer = setTimeout(() => run(), ms); }
 
 const dirty = () => {
   const docs = toDocs(app.state()), out = [];
@@ -31,14 +33,14 @@ const dirty = () => {
   }
   return out;
 };
-export const unsynced = () => meta.auth ? dirty().length : 0;
+export const unsynced = () => meta.auth ? dirty().length + dirtyPics().length : 0;
 
+// Look back a minute: a slower write from another device can land with a slightly older time.
+const back = c => c && new Date(Date.parse(c) - 60000).toISOString();
 // Everything between reading the app's state and handing it back runs without a pause, so an edit
 // can't slip in between. One transaction stores the merged data and its history together.
 async function pullAll() {
-  // Look back a minute: a slower write from another device can land with a slightly older time.
-  const from = meta.cursor && new Date(Date.parse(meta.cursor) - 60000).toISOString();
-  const rows = await Cloud.pull(meta.auth, from);
+  const rows = await Cloud.pull(meta.auth, back(meta.cursor));
   if (app.blocked()) throw PAUSE;
   const touched = new Set(), state = app.state(), docs = toDocs(state), out = {};
   for (const r of rows) {
@@ -60,7 +62,38 @@ async function pushAll() {
     for (const d of await Cloud.push(meta.auth, list.splice(0, n))) { base[d.id] = { s: d.json, v: d.v }; await put('base:' + d.id, base[d.id]); }
   }
 }
-export async function run() {
+const localPics = () => new Map(app.pics().map(p => [p.id, p]));
+const dirtyPics = () => {
+  const mine = localPics();
+  return [...new Set([...mine.keys(), ...Object.keys(pics.base)])].map(id => ({ id, p: mine.get(id), m: mine.has(id) ? app.picMeta(mine.get(id)) : '', b: pics.base[id] })).filter(x => x.m !== (x.b?.s ?? ''));
+};
+// One picture at a time, so a dropped connection keeps what already arrived. Steps aside when the log has news.
+async function syncPics() {
+  let changed = false;
+  const rows = (await Cloud.pullPics(meta.auth, back(pics.cursor))).filter(r => pics.base[r.id]?.v !== r.v && app.okPic(r.id, r.m));
+  for (const [i, r] of rows.entries()) {
+    const want = () => { const p = localPics().get(r.id), l = p ? app.picMeta(p) : ''; return { p, l, m: mergePic(pics.base[r.id]?.s, l, r.m) }; };
+    let w = want(), blob;
+    status.left = rows.length - i;
+    if (w.m && !w.p) { app.status(); blob = await Cloud.getPic(meta.auth, r.id); w = want(); if (w.m && !w.p && !blob) continue; }
+    if (app.blocked()) { status.left = 0; throw PAUSE; }
+    const out = {};
+    if (w.m !== w.l) { out['photo:' + r.id] = app.applyPic(r.id, w.m, blob); changed = true; }
+    pics.base[r.id] = { s: r.m, v: r.v }; if (r.u > pics.cursor) pics.cursor = r.u;
+    await putMany({ ...out, pics });
+    if (again) break;
+  }
+  for (let list = again ? [] : dirtyPics(); list.length; list = dirtyPics()) {
+    if (app.blocked()) { status.left = 0; throw PAUSE; }
+    const { id, p, m, b } = list[0]; status.left = list.length; app.status();
+    const v = await Cloud.putPic(meta.auth, { id, m, v: b?.v }, m && !b?.s ? await app.fit(p.blob) : null);
+    pics.base[id] = { s: m, v }; await put('pics', pics);
+    if (again) break;
+  }
+  status.left = dirtyPics().length;
+  return changed;
+}
+export async function run(withPics = true) {
   clearTimeout(timer);
   if (!meta.auth) return false;
   if (status.busy) { again = true; return false; }
@@ -73,7 +106,10 @@ export async function run() {
       changed = await pullAll() || changed;
       try { await pushAll(); break; } catch (e) { if (!Cloud.isConflict(e) || i > 3) throw e; if (i) meta.cursor = ''; }
     }
-    status.error = ''; status.at = meta.at = Date.now(); await saveMeta(); ok = true;
+    if (withPics) for (let i = 0; ; i++) {
+      try { changed = await syncPics() || changed; break; } catch (e) { if (!Cloud.isConflict(e) || i > 2) throw e; pics.cursor = ''; }
+    } else again = true;
+    status.error = ''; status.at = meta.at = Date.now(); await saveMeta(); ok = !status.left;
   } catch (e) {
     if (e === PAUSE) soon(3000); else status.error = Cloud.explain(e);
     if (meta.auth && Cloud.isSignedOut(e)) { meta.auth = null; status.auth = null; await saveMeta().catch(() => {}); }
@@ -82,11 +118,11 @@ export async function run() {
 }
 export async function signIn(email, password) {
   const a = await Cloud.signIn(email, password);
-  if (meta.uid && meta.uid !== a.uid) { for (const id in base) await del('base:' + id); base = {}; meta.cursor = ''; }
+  if (meta.uid && meta.uid !== a.uid) { for (const id in base) await del('base:' + id); base = {}; meta.cursor = ''; pics = { cursor: '', base: {} }; await del('pics'); }
   meta.auth = a; meta.uid = a.uid; status.auth = a; status.error = ''; await saveMeta();
-  return run();
+  return run(false); // pictures follow in the background
 }
-export async function signOut() { clearTimeout(timer); meta.auth = null; status.auth = null; status.error = ''; await saveMeta(); }
+export async function signOut() { clearTimeout(timer); meta.auth = null; status.auth = null; status.error = ''; status.left = 0; await saveMeta(); }
 // After a restore or a wipe the history no longer matches, so the next sync combines both copies.
 export const forgetHistory = () => ({ sync: { ...stored(), cursor: '' } });
 export { resetPassword, explain } from './cloud.js';

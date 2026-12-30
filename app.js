@@ -104,25 +104,26 @@ function quick() {
 const mealNow = () => { const h = new Date().getHours(); return h < 11 ? 0 : h < 15 ? 1 : h >= 17 && h < 21 ? 2 : 3; };
 
 // ---------- progress pictures ----------
-// Kept as separate records so a big picture is only written once. Never uploaded.
+// Kept as separate records so a big picture is only written once. Uploaded only when signed in to sync.
 const POSES = ['Front', 'Side', 'Back'], urls = new Map();
 const purl = p => { if (!urls.has(p.id)) urls.set(p.id, URL.createObjectURL(p.blob)); return urls.get(p.id); };
+const picMeta = p => JSON.stringify({ at: p.at || 0, date: p.date, lb: p.lb || null, pose: p.pose });
 const byDate = () => [...photos].sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at);
 const sinceDays = (a, b) => Math.round((C.parseISO(b) - C.parseISO(a)) / 864e5);
 const picLabel = p => `${dayName(p.date)}${p.lb ? `, ${p.lb} lb` : ''}`;
 function vPics() {
   const l = byDate().reverse();
   return `${l.length ? `<div class="pics ${T().hidePics ? 'hide' : ''}">${l.map(p => `<button data-a="viewpic" data-v="${p.id}"><img src="${purl(p)}" alt="${p.pose} picture" loading="lazy">${dayName(p.date)}<span class="g">${p.pose}${p.lb ? `, ${p.lb} lb` : ''}</span></button>`).join('')}</div>` : '<p class="g">Take one now and you’ll have a before to compare with.</p>'}
-    <button class="add" data-a="pic">Add a picture</button>${l.length > 1 ? '<button class="add" data-a="compare">Compare two</button>' : ''}${l.length ? `<button class="add" data-a="hidepics">${T().hidePics ? 'Show pictures' : 'Blur pictures'}</button>` : ''}<p class="g">Pictures stay on this phone.</p>`;
+    <button class="add" data-a="pic">Add a picture</button>${l.length > 1 ? '<button class="add" data-a="compare">Compare two</button>' : ''}${l.length ? `<button class="add" data-a="hidepics">${T().hidePics ? 'Show pictures' : 'Blur pictures'}</button>` : ''}<p class="g">${Sync.status.auth ? 'Pictures sync privately with your log.' : 'Pictures stay on this device unless you sign in to sync.'}</p>`;
 }
 // Re-drawing shrinks the file and drops hidden data such as the GPS location.
-async function shrink(file) {
+async function shrink(file, q = 0.85) {
   const u = URL.createObjectURL(file);
   try {
     const im = new Image(); im.src = u; await im.decode();
     const k = Math.min(1, 1440 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
     c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-    const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85)); if (!b) throw new Error('encode'); return b;
+    const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', q)); if (!b) throw new Error('encode'); return b;
   } finally { URL.revokeObjectURL(u); }
 }
 function picForm(p, isNew) {
@@ -325,8 +326,8 @@ const syncWord = () => { const x = Sync.status; return !x.auth ? (x.error ? 'Sig
 const ago = t => { const m = Math.round((Date.now() - t) / 60000); return !t ? 'Not synced yet' : m < 1 ? 'Synced just now' : m < 60 ? `Synced ${m} min ago` : `Last synced ${new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`; };
 function syncBody() {
   const x = Sync.status, err = x.error ? `<p role="alert">${esc(x.error)}</p>` : '';
-  if (x.auth) return `${err}<p class="g">${esc(x.auth.email)}<br>${ago(x.at)}</p><p class="g">Food, workouts, weight and settings sync. Pictures and a workout in progress stay on this device.</p><button class="sec" data-a="syncnow">Sync now</button><button class="add" data-a="signout">Sign out</button>`;
-  return `${err}<p class="g">Sign in to see your log on any phone or computer. What’s already here is added to it.</p><form id="lf" class="in" style="padding:0"><label>Email<input id="le" type="email" autocomplete="username" autocapitalize="off" required></label><label>Password<input id="lp" type="password" autocomplete="current-password" required></label><button class="pri">Sign in</button></form><button class="add" data-a="forgot">Forgot password</button>`;
+  if (x.auth) return `${err}<p class="g">${esc(x.auth.email)}<br>${x.left && !x.error ? `${x.left} ${x.left === 1 ? 'picture' : 'pictures'} to go` : ago(x.at)}</p><p class="g">Food, workouts, weight, pictures and settings sync. A workout in progress stays on this device.</p><button class="sec" data-a="syncnow">Sync now</button><button class="add" data-a="signout">Sign out</button>`;
+  return `${err}<p class="g">Sign in to see your log and pictures on any phone or computer. What’s already here is added to it.</p><form id="lf" class="in" style="padding:0"><label>Email<input id="le" type="email" autocomplete="username" autocapitalize="off" required></label><label>Password<input id="lp" type="password" autocomplete="current-password" required></label><button class="pri">Sign in</button></form><button class="add" data-a="forgot">Forgot password</button>`;
 }
 // Swap in new data without wiping something being typed.
 let stale = false;
@@ -341,7 +342,7 @@ function vSettings() {
       <label class="ck"><input id="ab" type="checkbox" ${s.addBurn ? 'checked' : ''}><span>Add workout calories to my target<br><span class="g">Leave off if your activity level already counts them.</span></span></label>`)}
     ${sec('s2', 'My gym', `${s.equipment.length} of ${EQUIPMENT.length}`, '<p class="g">Clubs differ. Turn off anything yours doesn’t have.</p>' + gear())}
     ${sec('s3', 'Food database key', s.key ? 'Added' : '', `<p class="g">Searches use a shared USDA key, about 10 an hour. Your own free key raises that to about 1,000. It goes only to USDA, and to your own log if you sync.</p><a class="txt" href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noopener">Get a free key</a><form id="kf" class="row"><input id="ky" class="gr" value="${esc(s.key)}" placeholder="Paste your key" aria-label="USDA API key" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="pri">Save</button></form>`)}
-    ${sec('s4', 'Backup', '', '<p class="g">Save a copy now and then. It’s the only copy of your pictures.</p><div class="two"><button class="sec" data-a="export">Save a copy</button><button class="sec" data-a="import">Restore</button></div><input id="imp" type="file" accept="application/json,.json" hidden>')}
+    ${sec('s4', 'Backup', '', '<p class="g">Save a copy now and then.' + (Sync.status.auth ? '' : ' It’s the only copy of your pictures.') + '</p><div class="two"><button class="sec" data-a="export">Save a copy</button><button class="sec" data-a="import">Restore</button></div><input id="imp" type="file" accept="application/json,.json" hidden>')}
     ${sec('s5', 'About', '', '<p class="g">Food data comes from USDA FoodData Central and Open Food Facts, whose data is under the Open Database License. Open Food Facts entries are written by volunteers, so check them against the label. Targets and calories burned are estimates, not medical advice. This app is not affiliated with Anytime Fitness.</p>')}`;
 }
 function setup() {
@@ -355,9 +356,9 @@ const gen = (k, v) => { T().gen[k] = v; plan = null; save('settings'); redraw();
 const A = {
   syncnow: async b => { toast('Syncing…'); toast(await Sync.run() ? 'All synced.' : Sync.status.error || 'Still working on it.'); },
   forgot: async () => { const e = $('#le').value.trim(); if (!e) { $('#le').focus(); return toast('Type your email first.'); } try { await Sync.resetPassword(e); toast('If that email has a login, a reset link is on its way.'); } catch (x) { toast(Sync.explain(x)); } },
-  signout: () => show('Sign out', `<p>On your own phone, keep the log here. On a borrowed or shared computer, clear it.</p><button class="pri" data-a="outkeep">Sign out and keep my log here</button><button class="sec" data-a="outclear">Sign out and clear this device</button>${photos.length ? `<p class="g">Clearing also deletes the ${photos.length === 1 ? 'picture' : photos.length + ' pictures'} on this device, which ${photos.length === 1 ? 'isn’t' : 'aren’t'} synced.</p>` : ''}`),
+  signout: () => show('Sign out', `<p>On your own phone, keep the log here. On a borrowed or shared computer, clear it.</p><button class="pri" data-a="outkeep">Sign out and keep my log here</button><button class="sec" data-a="outclear">Sign out and clear this device</button>`),
   outkeep: async () => { await Sync.signOut(); close(); redraw(); toast('Signed out.'); },
-  outclear: async () => { toast('Syncing first…'); if (!await Sync.run() || Sync.unsynced()) return toast('Couldn’t sync, so nothing was cleared. ' + Sync.status.error); await Sync.signOut(); await replaceAll({}); location.reload(); },
+  outclear: async () => { toast('Syncing first…'); if (!await Sync.run() || Sync.unsynced()) return toast(Sync.status.error ? 'Couldn’t sync, so nothing was cleared. ' + Sync.status.error : 'Still syncing, so nothing was cleared. Try again in a moment.'); await Sync.signOut(); await replaceAll({}); location.reload(); },
   tab: v => { tab = v; if (v === 'today') day = C.iso(); render(); scrollTo(0, 0); }, close, prev: () => { day = C.addDays(day, -1); render(); }, next: () => { day = C.addDays(day, 1); render(); }, gotoday: () => { day = C.iso(); if (sheet.open) close(); render(); }, cal: () => calendar(day.slice(0, 7)), calday: v => { day = v; close(); render(); scrollTo(0, 0); },
   calmove: v => { const [y, m] = ctx.month.split('-').map(Number); calendar(C.iso(new Date(y, m - 1 + Number(v), 1)).slice(0, 7)); document.querySelector(`[data-a=calmove][data-v="${v}"]`).focus(); },
   foldall: () => { const l = folds(), v = !l.some(d => d.open); l.forEach(d => { d.open = v; }); }, goday: v => { day = v; tab = 'today'; render(); scrollTo(0, 0); },
@@ -366,7 +367,7 @@ const A = {
   qgym: () => { close(); A.tab('gym'); }, qweight: () => { close(); A.tab('progress'); setOpen('weight', true); render(); $('#wt').focus(); },
   pic: () => $('#picin').click(), viewpic: v => picForm(photos.find(p => p.id === v)), hidepics: () => { T().hidePics = !T().hidePics; save('settings'); const y = scrollY; render(); scrollTo(0, y); }, compare: () => compare(),
   pose: v => { ctx.pic.pose = v; document.querySelectorAll('[data-a=pose]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); },
-  delpic: () => { const p = ctx.pic, y = scrollY; photos = photos.filter(x => x.id !== p.id); del('photo:' + p.id).catch(() => {}); close(); render(); scrollTo(0, y); toast('Picture deleted.', () => { photos.push(p); put('photo:' + p.id, p); }); }, custom: () => customForm(ctx.q),
+  delpic: () => { const p = ctx.pic, y = scrollY; photos = photos.filter(x => x.id !== p.id); del('photo:' + p.id).catch(() => {}); Sync.soon(); close(); render(); scrollTo(0, y); toast('Picture deleted.', () => { photos.push(p); put('photo:' + p.id, p); Sync.soon(); }); }, custom: () => customForm(ctx.q),
   backsearch: () => { const o = ctx; addFood(o.meal); Object.assign(ctx, { q: o.q, remote: o.remote }); $('#q').value = o.q; results(); },
   food: v => { const f = ctx.list[v], r = K.recent.find(r => r.food.id === f.id); const pi = r ? C.portions(f).findIndex(p => p.l === r.l) : 0; foodSheet(f, r && pi >= 0 ? { pi, qty: r.qty } : {}); },
   meal: v => { ctx.meal = +v; drawFood(); }, savefood: saveFood,
@@ -406,7 +407,7 @@ const val = id => $('#' + id).value, num = id => Number(val(id)) || 0;
 const logWorkout = w => { K.workouts = [...K.workouts, { id: uid(), at: Date.now(), date: C.iso(), ...w }]; save('workouts'); };
 const FORMS = {
   lf: async f => { const b = f.querySelector('.pri'), e = val('le').trim(), p = val('lp'); b.disabled = true; b.textContent = 'Signing in…'; try { const ok = await Sync.signIn(e, p); document.activeElement?.blur(); redraw(); toast(ok ? 'Signed in and synced.' : Sync.status.error || 'Signed in.'); } catch (x) { b.disabled = false; b.textContent = 'Sign in'; toast(Sync.explain(x)); } },
-  picf: async () => { const p = ctx.pic, isNew = !photos.includes(p); Object.assign(p, { date: val('pd'), lb: num('plb') || null }); try { await put('photo:' + p.id, p); } catch { return toast('Could not save the picture. Your phone may be out of space.'); } if (isNew) photos.push(p); close(); tab = 'progress'; setOpen('pics', true); render(); toast(isNew ? 'Picture saved.' : 'Saved.'); },
+  picf: async () => { const p = ctx.pic, isNew = !photos.includes(p); Object.assign(p, { date: val('pd'), lb: num('plb') || null }); try { await put('photo:' + p.id, p); } catch { return toast('Could not save the picture. Your phone may be out of space.'); } if (isNew) photos.push(p); Sync.soon(); close(); tab = 'progress'; setOpen('pics', true); render(); toast(isNew ? 'Picture saved.' : 'Saved.'); },
   sf: () => { ctx.q = val('q'); clearTimeout(deb); $('#q').blur(); remote(); }, bf: () => lookup(val('bc')),
   cf: () => { const f = { id: 'c' + uid(), src: 'My food', name: val('cn').trim(), brand: '', noG: true, n: { k: num('ck'), p: num('cp'), c: num('cc'), f: num('cfa') }, por: [{ l: val('cs').trim() || '1 serving', g: 100 }] }; K.custom = [f, ...K.custom]; save('custom'); foodSheet(f); },
   pf: () => { const p = { sex: val('ps'), age: num('pa'), inches: num('ph') * 12 + num('pi'), lb: num('pw'), activity: val('pc'), rate: num('pr') }, r = C.calorieTarget(p); Object.assign(T(), { profile: p, target: r.kcal, macros: C.macroTargets(r.kcal, p.lb) }); save('settings'); K.weights[C.iso()] = p.lb; save('weights'); render();
@@ -445,6 +446,15 @@ Sync.start({
   state: () => ({ settings: K.settings, custom: K.custom, recent: K.recent, weights: K.weights, workouts: K.workouts, days }), defaults: DEFAULTS,
   apply: (st, keys) => { for (const k of ['custom', 'recent', 'weights', 'workouts']) K[k] = st[k]; return Object.fromEntries(keys.map(k => [k, k.startsWith('day:') ? days[k.slice(4)] : K[k]])); },
   changed: refresh, status: () => { if (tab === 'settings' && !typing()) redraw(); },
+  pics: () => photos, picMeta,
+  okPic: (id, m) => { if (!/^\w+$/.test(id)) return false; if (!m) return true; try { const x = JSON.parse(m); return /^\d{4}-\d\d-\d\d$/.test(x.date) && POSES.includes(x.pose) && Number.isFinite(x.at) && (x.lb === null || Number.isFinite(x.lb)); } catch { return false; } },
+  applyPic: (id, m, blob) => {
+    let p = photos.find(x => x.id === id);
+    if (!m) { photos = photos.filter(x => x !== p); return undefined; }
+    if (!p) photos.push(p = { id, blob });
+    return Object.assign(p, JSON.parse(m));
+  },
+  fit: async b => { for (const q of [0.75, 0.6, 0.4]) { if (b.size < 1e6) break; b = await shrink(b, q); } return b; },
   blocked: () => !!$('#toast button'), // an Undo on screen would put back the old version
 }, all || {});
 navigator.storage?.persist?.().catch(() => {});
