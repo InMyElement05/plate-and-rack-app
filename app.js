@@ -14,7 +14,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const fmt = n => Math.round(n).toLocaleString('en-US');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const MEALS = ['Breakfast', 'Lunch', 'Dinner', 'Snacks'];
-const P = { cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', back: 'M15 5l-7 7 7 7', fwd: 'M9 5l7 7-7 7', x: 'M6 6l12 12M18 6L6 18', plus: 'M12 5v14M5 12h14', check: 'M5 12l5 5 9-10', scan: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8v8M12 8v8M16 8v8', today: 'M5 4v6a3 3 0 006 0V4M8 4v16M17 20v-7h-2V7c0-2 1-3 2-3z', gym: 'M2 12h20M6 6v12M18 6v12M9 8v8M15 8v8', prog: 'M4 20V10M10 20V4M16 20v-7M22 20H2', set: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M8 15v4' };
+const P = { set: 'M3 8h9M18 8h3M12 8a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M3 16h3M12 16h9M6 16a3 3 0 1 0 6 0a3 3 0 1 0 -6 0', cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', back: 'M15 5l-7 7 7 7', fwd: 'M9 5l7 7-7 7', x: 'M6 6l12 12M18 6L6 18', plus: 'M12 5v14M5 12h14', check: 'M5 12l5 5 9-10', scan: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8v8M12 8v8M16 8v8', today: 'M5 4v6a3 3 0 006 0V4M8 4v16M17 20v-7h-2V7c0-2 1-3 2-3z', gym: 'M2 12h20M6 6v12M18 6v12M9 8v8M15 8v8', prog: 'M4 20V10M10 20V4M16 20v-7M22 20H2' };
 const svg = n => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 const icon = (n, a, label) => `<button class="ic" data-a="${a}" aria-label="${label}">${svg(n)}</button>`;
 
@@ -24,7 +24,7 @@ const K = {
   settings: { target: 2000, macros: C.macroTargets(2000, 160), profile: null, key: '', addBurn: false, nudges: true, nudged: '', notify: {}, restAlert: true, skip: [], equipment: EQUIPMENT.map(e => e[0]), open: {}, gen: { goal: 'muscle', minutes: 45, level: 0 } },
   custom: [], recent: [], workouts: [], weights: {}, active: null,
 };
-let photos = [], days = {}, tab = 'today', day = C.iso(), plan = null;
+let photos = [], days = {}, tab = 'home', day = C.iso(), plan = null;
 const DEFAULTS = JSON.parse(JSON.stringify(K));
 const save = k => { if (k !== 'active') Sync.soon(); return store(k); };
 const store = k => put(k, k.startsWith('day:') ? days[k.slice(4)] : K[k]).catch(() => toast('Could not save. Your phone may be out of space.'));
@@ -53,9 +53,9 @@ sheet.addEventListener('click', e => { if (e.target === sheet) close(); });
 
 // ---------- screens ----------
 function render() {
-  const b = (id, l) => `<button data-a="tab" data-v="${id}" ${tab === id ? 'aria-current="page"' : ''}>${l}</button>`;
-  $('#nav').innerHTML = `<div>${b('today', 'Food')}${b('gym', 'Workout')}<button class="plus" data-a="quick" aria-label="Add something" aria-haspopup="menu" aria-expanded="false">${svg('plus')}</button>${b('progress', 'Progress')}${b('settings', 'Settings')}</div>`;
-  ({ today: vToday, gym: vGym, progress: vProgress, settings: vSettings })[tab]();
+  const b = (id, l) => `<button data-a="tab" data-v="${id}" ${(tab === 'settings' ? 'home' : tab) === id ? 'aria-current="page"' : ''}>${l}</button>`;
+  $('#nav').innerHTML = `<div>${b('home', 'Home')}${b('today', 'Food')}<button class="plus" data-a="quick" aria-label="Add something" aria-haspopup="menu" aria-expanded="false">${svg('plus')}</button>${b('gym', 'Workout')}${b('progress', 'Progress')}</div>`;
+  ({ home: vHome, today: vToday, gym: vGym, progress: vProgress, settings: vSettings })[tab]();
   play();
 }
 const redraw = () => { const y = scrollY; render(); scrollTo(0, y); };
@@ -84,6 +84,31 @@ function strip() {
   const now = C.iso(), end = day > now || day <= C.addDays(now, -7) ? day : now, wd = new Set(K.workouts.map(w => w.date));
   return `<div class="wk num">${Array.from({ length: 7 }, (_, i) => C.addDays(end, i - 6)).map(d => { const k = total(entries(d)).k, g = goalOf(d), x = C.parseISO(d);
     return `<button data-a="goday" data-v="${d}" ${d === day ? 'aria-current="date"' : ''} aria-label="${x.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}, ${k ? `${fmt(k)} of ${fmt(g)} calories${k > g ? ', over target' : ''}` : 'nothing logged'}${wd.has(d) ? ', workout' : ''}"><span>${x.toLocaleDateString('en-US', { weekday: 'narrow' })}</span><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17.500"/>${k ? `<circle class="p ${k > g ? 'ov' : ''}" cx="20" cy="20" r="17.500" pathLength="100" stroke-dasharray="${Math.min(100, k / g * 100)} 100"/>` : ''}<circle class="c" cx="20" cy="20" r="12.500"/><text x="20" y="25" text-anchor="middle">${x.getDate()}</text></svg><u style="${wd.has(d) ? '' : 'visibility:hidden'}"></u></button>`; }).join('')}</div>`;
+}
+// Home: six numbers, each a way in to its own screen.
+const spark = (pts, dash) => {
+  if (pts.length < 2) return '';
+  const x0 = pts[0][0], w = pts.at(-1)[0] - x0 || 1, ys = pts.map(p => p[1]), lo = Math.min(...ys), h = Math.max(...ys) - lo;
+  return `<svg class="ln ${dash ? 'da' : ''}" viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true"><path d="M${pts.map(([x, y]) => `${(x - x0) / w * 98 + 1} ${h ? 33 - (y - lo) / h * 30 : 18}`).join('L')}"/></svg>`;
+};
+function vHome() {
+  const now = C.iso(), t = total(entries(now)), goal = goalOf(now), left = Math.round(goal - t.k), m = T().macros, s = streaks().food, o = outlook(), far = o.rows[0]?.m6 ? o.rows[0] : null;
+  const bar = (v, of) => `<i class="hb ${v > of * 1.0001 && of === goal ? 'ov' : ''}" style="--w:${Math.min(100, v / (of || 1) * 100)}%"></i>`;
+  const cell = (act, l, n, sub, v) => `<button class="ce num" ${act}><span class="g">${l}</span><b>${n}</b><span class="vz">${v}</span><small class="g">${sub}</small></button>`;
+  const go = (id, k = '') => `data-a="homego" data-v="${id}${k && '.' + k}"`;
+  const wd = Object.keys(K.weights).filter(d => d <= now).sort(), mon = wd.filter(d => d >= C.addDays(now, -30)), lb = K.weights[wd.at(-1)], ch = mon.length > 1 ? lb - K.weights[mon[0]] : 0;
+  const w0 = C.weekOf(now), wk = Array.from({ length: 7 }, (_, i) => C.addDays(w0, i)), done = K.workouts.filter(w => w.date >= w0 && w.date <= now), hit = new Set(done.map(w => w.date));
+  const today = K.workouts.filter(w => w.date === now).sort((a, b) => b.at - a.at)[0], a = K.active, next = plan ? plan.name : FOCUS[C.suggestFocus(K.workouts)].label;
+  const [act, title, sub, right] = a ? ['data-a="tab" data-v="gym"', a.name, 'In progress', 'Continue'] : today ? [`data-a="wo" data-v="${esc(today.id)}"`, 'Workout done', `${today.name}, ${today.min} min`, 'View'] : ['data-a="homeplan"', `Next workout: ${next}`, `About ${plan ? plan.minutes : T().gen.minutes} minutes`, 'View'];
+  $('#head').innerHTML = `<div class="r"><h1 class="hm">Today</h1><span class="dt">${icon('set', 'tab', 'Settings').replace('data-a="tab"', 'data-a="tab" data-v="settings"')}</span></div>`;
+  $('#main').innerHTML = `<div class="gd">
+    ${cell(go('today'), left >= 0 ? 'Calories left' : 'Calories over', fmt(Math.abs(left)), `of ${fmt(goal)}`, bar(t.k, goal))}
+    ${cell(go('today', 'p'), 'Protein', `${fmt(t.p)} g`, `of ${m.p} g`, bar(t.p, m.p))}
+    ${lb ? cell(go('progress', 'weight'), 'Weight', `${lb} lb`, Math.abs(ch) >= 0.05 ? `${ch < 0 ? 'down' : 'up'} ${Math.abs(ch).toFixed(1)} this month` : mon.length > 1 ? 'steady this month' : `on ${C.parseISO(wd.at(-1)).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`, spark(mon.map(d => [+C.parseISO(d), K.weights[d]]))) : cell('data-a="qweight"', 'Weight', 'Add', 'your first weigh-in', '')}
+    ${cell(go('gym'), 'Workouts', done.length, 'this week', `<span class="wd">${wk.map(d => `<i class="${hit.has(d) ? 'on' : ''}"></i>`).join('')}</span>`)}
+    ${cell('data-a="streaks"', 'Streak', count(s.n, 'day'), s.n && s.n >= s.best ? 'your best yet' : s.best ? `best is ${s.best}` : 'log food to start', s.n ? drawing('flame') : '')}
+    ${far ? cell(go('progress', 'ahead'), 'In 6 months', `${far.m6} lb`, { pace: 'at this pace', eat: 'eating like this', target: 'on my target' }[far.id], spark([[0, o.lb], [1, far.m6]], true)) : T().profile ? cell(go('progress', 'ahead'), 'In 6 months', 'Not yet', 'see why', '') : cell('data-a="setup"', 'In 6 months', 'Set up', 'takes a minute', '')}
+  </div><button class="nx" ${act}>${drawing('db')}<span class="gr"><b>${esc(title)}</b><small class="g">${esc(sub)}</small></span><b>${right}</b></button>`;
 }
 function vToday() {
   const list = entries(day), t = total(list), b = burned(day), goal = goalOf(day), s = streaks(), left = goal - t.k, scale = Math.max(goal, t.k, 1), p = C.parseISO(day), m = T().macros;
@@ -459,6 +484,8 @@ function setup() {
 // ---------- actions ----------
 const gen = (k, v) => { T().gen[k] = v; plan = null; save('settings'); redraw(); };
 const A = {
+  homego: v => { const [t, k] = v.split('.'); tab = t; day = C.iso(); if (k) setOpen(k === 'p' ? '~f4:' + day : k, true); render(); const d = k && document.querySelector(k === 'p' ? '[data-k^="~f4"]' : `[data-k="${k}"]`); if (d) d.scrollIntoView({ block: 'center' }); else scrollTo(0, 0); },
+  homeplan: () => { plan ||= C.generate({ ...opts(), focus: C.suggestFocus(K.workouts) }); dropTmp(); tab = 'gym'; render(); scrollTo(0, 0); },
   idea: v => { const x = ctx.ideas[v]; tab = 'today'; day = C.iso(); render(); ctx = { meal: mealNow(), q: '', remote: null }; foodSheet(x.food, { pi: Math.max(0, C.portions(x.food).findIndex(p => p.l === x.por)), qty: x.qty }); },
   noidea: v => { const n = ctx.ideas[v].food.name, set = l => { T().skip = l; save('settings'); redraw(); }, was = T().skip; set([...was, n]); toast(`Won’t suggest ${n} again.`, () => set(was)); },
   nday: v => { const [id, d] = v.split('.'), l = prefs(T().notify)[id].days, n = +d; setNotify(id, { days: l.includes(n) ? l.filter(x => x !== n) : [...l, n].sort() }); redraw(); document.querySelector(`[data-v="${v}"]`)?.focus(); },
@@ -557,7 +584,7 @@ try {
   var all = await loadAll();
   for (const k in all) if (k.startsWith('day:')) days[k.slice(4)] = all[k]; else if (k.startsWith('photo:')) photos.push(all[k]); else if (k === 'settings') Object.assign(K.settings, all[k]); else if (k in K) K[k] = all[k];
 } catch { toast('Private browsing may be blocking storage, so your log might not be kept.'); }
-const goTab = t => { if (['today', 'gym', 'progress', 'settings'].includes(t)) { tab = t; day = C.iso(); if (sheet.open) close(); } };
+const goTab = t => { if (['home', 'today', 'gym', 'progress', 'settings'].includes(t)) { tab = t; day = C.iso(); if (sheet.open) close(); } };
 if (K.active) tab = 'gym';
 if (location.hash) { goTab(location.hash.slice(1)); window.history.replaceState(null, '', location.pathname); }
 render();
