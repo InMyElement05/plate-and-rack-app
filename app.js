@@ -17,7 +17,7 @@ const icon = (n, a, label) => `<button class="ic" data-a="${a}" aria-label="${la
 try { localStorage.removeItem('look'); } catch { /* storage blocked */ }
 
 const K = {
-  settings: { target: 2000, macros: C.macroTargets(2000, 160), profile: null, key: '', addBurn: false, equipment: EQUIPMENT.map(e => e[0]), open: {}, gen: { goal: 'muscle', minutes: 45, level: 0 } },
+  settings: { target: 2000, macros: C.macroTargets(2000, 160), profile: null, key: '', addBurn: false, nudges: true, nudged: '', equipment: EQUIPMENT.map(e => e[0]), open: {}, gen: { goal: 'muscle', minutes: 45, level: 0 } },
   custom: [], recent: [], workouts: [], weights: {}, active: null,
 };
 let photos = [], days = {}, tab = 'today', day = C.iso(), plan = null;
@@ -212,6 +212,7 @@ function saveFood() {
   save('day:' + day);
   K.recent = [{ food, l: por.l, qty: ctx.qty }, ...K.recent.filter(r => r.food.id !== food.id)].slice(0, 60); save('recent');
   close(); render(); toast(ctx.edit ? 'Saved.' : `Added ${fmt(e.k)} calories.`);
+  if (!ctx.edit) nudge();
 }
 function customForm(name = '') {
   show('Enter my own', `<p class="g">Copy the numbers from the label. Only the name and calories are needed.</p><form id="cf" class="sh" style="padding:0"><label>Name<input id="cn" required maxlength="80" value="${esc(name)}"></label><label>Serving<input id="cs" maxlength="40" value="1 serving"></label>
@@ -306,7 +307,39 @@ function pushEx(x) {
 }
 
 // ---------- progress ----------
+// ---------- where I'm headed ----------
+const ROW = { pace: ['At this pace', 'Keep up this pace'], eat: ['Eating like this', 'Keep eating like this'], target: ['Hitting my target', 'Hit your target most days'] };
+const NOTE = {
+  little: 'What you’ve logged lately is less than most bodies need. If some meals are missing, add them and a prediction will show up here. If that’s everything, eat a bit more.',
+  fast: 'You’re on course to lose faster than is usually recommended, so there’s no prediction for that. Slower tends to last longer.',
+  light: 'Six months of this would take you below the usual healthy range for your height. It may be time to set your goal to Maintain.',
+};
+const later = n => C.parseISO(C.addDays(C.iso(), n)).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+function outlook() {
+  const now = C.iso(), intake = Array.from({ length: 7 }, (_, i) => C.addDays(now, -1 - i)).filter(d => entries(d).length).map(d => total(entries(d)).k - (T().addBurn ? burned(d) : 0));
+  return C.outlook({ profile: T().profile, lb: weightNow(), weights: K.weights, intake, target: T().target, now });
+}
+const outTable = o => o.rows.length ? `<table class="ah num"><thead><tr><td></td><th scope="col">1 month</th><th scope="col">6 months</th></tr></thead><tbody>${o.rows.map(r => `<tr><th scope="row">${ROW[r.id][0]}</th><td>${r.m1} lb</td><td>${r.m6 ? r.m6 + ' lb' : '–'}</td></tr>`).join('')}</tbody></table>` : '';
+const outNotes = o => o.notes.map(n => `<p class="g">${NOTE[n]}</p>`).join('');
+function vAhead(o) {
+  if (!T().profile) return '<p class="g">Tell the app your height, weight and goal to see where you’re headed.</p><button class="add" data-a="setup">Work out my target</button>';
+  return `${outTable(o)}${outNotes(o)}${o.rows.length ? '<p class="g">Estimates. Real weight bounces around from day to day.</p>' : T().profile.age < 18 ? '<p class="g">Predictions are for adults only.</p>' : ''}<button class="add" data-a="nudge">${T().nudges ? 'Turn off the daily pop-up' : 'Turn on the daily pop-up'}</button>`;
+}
+// At most once a day, after logging food or weight, and only when there's something real to go on.
+function nudge() {
+  if (!T().nudges || T().nudged === C.iso()) return;
+  setTimeout(() => {
+    const o = outlook(), r = o.rows.find(x => x.id !== 'target'), t = o.rows.find(x => x.id === 'target');
+    if (!r || o.notes.length || sheet.open || K.active || document.hidden || T().nudged === C.iso()) return;
+    const goal = Math.sign(T().profile.rate || 0), ch = r.m6 - o.lb, good = goal ? ch * goal >= 1 : Math.abs(ch) <= 5;
+    T().nudged = C.iso(); save('settings');
+    show(good ? (goal ? ['Keep this up', 'This is working', 'You’re on your way'][C.parseISO(C.iso()).getDate() % 3] : 'Holding steady') : 'Small changes add up',
+      `<p>${good ? `${ROW[r.id][1]} and you could be around <b>${r.m1} lb</b> in a month and <b>${r.m6} lb</b> by ${later(182)}.${goal && Math.abs(ch) >= 1 ? ` That’s ${Math.round(Math.abs(ch))} lb ${ch < 0 ? 'down' : 'up'} from today.` : ''}`
+        : `Right now you’re heading for around <b>${r.m6} lb</b> by ${later(182)}.${t ? ` Hit your ${fmt(T().target)} calorie target most days and it’s closer to <b>${t.m6} lb</b>.` : ''}`}</p>${outTable(o)}<p class="g">Estimates. Real weight bounces around from day to day.</p><button class="pri" data-a="close">${good ? 'Nice' : 'Got it'}</button><button class="add" data-a="nudgeoff">Don’t show these</button>`);
+  }, 700);
+}
 function vProgress() {
+  const o = outlook(), far = o.rows[0]?.m6;
   const end = C.iso(), wk = Array.from({ length: 7 }, (_, i) => C.addDays(end, i - 6)), v = wk.map(d => total(entries(d)).k), logged = v.filter(Boolean), max = Math.max(1, ...v);
   const avg = logged.length ? logged.reduce((a, b) => a + b, 0) / logged.length : 0, w7 = K.workouts.filter(w => w.date >= wk[0]), wd = Object.keys(K.weights).sort(), ch = wd.length > 1 ? K.weights[wd.at(-1)] - K.weights[wd[0]] : 0;
   const best = {}; K.workouts.forEach(w => (w.items || []).forEach(i => { if (i.unit === 'sec' || i.ex === 'assistpu') return; i.log.forEach(s => { const e = s.done ? C.e1rm(+s.w, +s.r) : 0, n = exName(i); if (e > (best[n]?.e || 0)) best[n] = { e, w: s.w, r: s.r }; }); }));
@@ -315,6 +348,7 @@ function vProgress() {
   $('#main').innerHTML = `${sec('week', 'This week', avg ? `${fmt(avg)} a day` : '', `<div class="cols num">${wk.map((d, i) => `<button data-a="goday" data-v="${d}" aria-label="${dayName(d)}: ${v[i]} calories">${v[i] ? fmt(v[i]) : ''}<i style="height:${v[i] / max * 86}px"></i>${C.parseISO(d).toLocaleDateString('en-US', { weekday: 'short' })}</button>`).join('')}</div>${w7.length ? `<p class="g num">${w7.length} ${w7.length === 1 ? 'workout' : 'workouts'}${lb ? `, ${fmt(lb)} lb lifted` : ''}</p>` : ''}`, { def: true })}
     ${sec('weight', 'Weight', '', `${wd.length > 1 ? '<svg class="ch" id="wc" role="img" aria-label="Weight over time"></svg><p id="wtip" class="g num" role="status"></p>' : ''}<form id="wf" class="row"><input id="wt" class="gr" type="number" inputmode="decimal" min="50" max="900" step="0.1" required placeholder="Today’s weight, lb" aria-label="Weight today in pounds"><button class="pri">Save</button></form>
       ${[...wd].reverse().slice(0, 10).map(d => `<div class="it num"><span>${dayName(d)}</span><span>${K.weights[d]} lb</span><button class="ic g" data-a="delw" data-v="${d}" aria-label="Delete ${dayName(d)}">${svg('x')}</button></div>`).join('')}`, { def: true })}
+    ${sec('ahead', 'Where I’m headed', far ? `${far} lb in 6 months` : '', vAhead(o))}
     ${sec('pics', 'Pictures', photos.length ? String(photos.length) : '', vPics())}
     ${Object.keys(best).length ? sec('best', 'Best lifts', '', Object.entries(best).sort((a, b) => b[1].e - a[1].e).map(([n, b]) => `<div class="it num"><span>${esc(n)} <span class="g">${esc(b.w)} lb × ${esc(b.r)}</span></span><span>${b.e} lb</span></div>`).join('') + '<p class="g">On the right: the most you could probably lift once.</p>') : ''}
     ${K.workouts.length ? sec('hist', 'Past workouts', String(K.workouts.length), history(50)) : ''}`;
@@ -370,6 +404,7 @@ const A = {
   outkeep: async () => { await Sync.signOut(); close(); redraw(); toast('Signed out.'); },
   outclear: async () => { toast('Syncing first…'); if (!await Sync.run() || Sync.unsynced()) return toast(Sync.status.error ? 'Couldn’t sync, so nothing was cleared. ' + Sync.status.error : 'Still syncing, so nothing was cleared. Try again in a moment.'); await Sync.signOut(); await replaceAll({}); location.reload(); },
   tab: v => { tab = v; if (v === 'today') day = C.iso(); render(); scrollTo(0, 0); }, close, prev: () => { day = C.addDays(day, -1); render(); }, next: () => { day = C.addDays(day, 1); render(); }, goday: v => { day = v; render(); document.querySelector(`.wk [data-v="${v}"]`)?.focus(); },
+  nudge: () => { T().nudges = !T().nudges; save('settings'); redraw(); }, nudgeoff: () => { T().nudges = false; save('settings'); close(); if (tab === 'progress') redraw(); toast('Turned off. You can turn it back on under Progress.'); },
   streaks: () => { const s = streaks(), now = C.iso(), row = (i, name, x, w, hint) => `<div>${drawing(i)}<span>${name}<small class="g">${hint}</small></span><span class="num">${count(x.n, w)}<small class="g">Best ${x.best}</small></span></div>`;
     show('Streaks', `<div class="menu stk">${row('apple', 'Food logged', s.food, 'day', entries(now).length ? 'Today’s in' : s.food.n ? 'Log today to keep it' : 'Log today to start one')}${row('db', 'Worked out', s.gym, 'week', K.workouts.some(w => C.weekOf(w.date) === C.weekOf(now)) ? 'This week’s in' : s.gym.n ? 'Work out this week to keep it' : 'Work out this week to start one')}</div><p class="g">Log any food in a day, or do one workout in a week (Sunday to Saturday), and it counts.</p>`); },
   gotoday: () => { day = C.iso(); if (sheet.open) close(); render(); }, cal: () => calendar(day.slice(0, 7)), calday: v => { day = v; close(); render(); scrollTo(0, 0); },
@@ -427,7 +462,7 @@ const FORMS = {
     show('Your target', `<div class="kcal"><span class="big num">${fmt(r.kcal)}</span><span>calories a day</span></div><p>You burn about ${fmt(r.maintain)} a day.</p>${r.minor ? '<p>Under 18, this app only sets a maintenance target. Talk to a doctor before cutting calories.</p>' : r.floored ? '<p>The pace you chose would go too low, so I stopped at a safer minimum. Expect slower loss, or ask a doctor or dietitian.</p>' : ''}<button class="pri wide" data-a="close">Done</button>`); },
   tf: () => { T().target = num('tk'); T().macros = { p: num('tp'), c: num('tc'), f: num('tfa') }; T().manual = true; save('settings'); toast('Target saved.'); },
   kf: () => { T().key = val('ky').trim(); save('settings'); toast(T().key ? 'Key saved.' : 'Using the shared key.'); },
-  wf: () => { K.weights[C.iso()] = num('wt'); save('weights'); render(); toast('Weight saved.'); },
+  wf: () => { K.weights[C.iso()] = num('wt'); save('weights'); render(); toast('Weight saved.'); nudge(); },
   xf: f => { const x = K.active.items[f.dataset.i], a = num('xl'), b = num('xh'); Object.assign(x, { lo: Math.min(a, b), hi: Math.max(a, b), rest: num('xr') }); save('active'); close(); render(); },
   af: () => { const [name, met] = ACTIVITIES[val('aa')], min = num('am'); logWorkout({ name, min, kcal: num('ac') || C.burn(met, weightNow(), min) }); close(); render(); toast('Activity logged.'); },
   ff: () => { const { at, warmup, finisher, minutes, items, ...a } = K.active, min = num('fmi'), it = items.map(i => ({ ...i, log: i.log.filter(s => s.done) })).filter(i => i.log.length); const w = { ...a, name: val('fn'), min, items: it, kcal: C.burn(5, weightNow(), min) }; logWorkout(w); K.active = null; save('active'); A.restx(); close(); render(); scrollTo(0, 0); toast(`Saved. You lifted ${fmt(C.volume(w))} lb.`); },

@@ -56,3 +56,20 @@ test('streaks: today can still be pending, gaps end them, best is kept, weeks wo
   assert.deepEqual(C.streak(['2026-12-22', '2027-01-01', '2027-01-02', '2027-01-05'].map(C.weekOf), C.weekOf('2027-01-05'), 7), { n: 3, best: 3 });
   assert.deepEqual(C.streak(['2026-03-07', '2026-03-08', '2026-03-09'], '2026-03-09'), { n: 3, best: 3 }); // clock change
 });
+
+const me = { sex: 'm', age: 35, inches: 71, activity: 'light', rate: -1 }, now = '2026-12-30', at = o => C.outlook({ profile: me, lb: 190, weights: {}, intake: [], target: 2000, now, ...o });
+test('outlook: change slows down, both sources agree, and history is required', () => {
+  const m = C.calorieTarget({ ...me, lb: 190 }).maintain, [r] = at({ intake: [m - 500, m - 500, m - 500] }).rows;
+  assert.equal(r.id, 'eat'); assert.equal(r.m1, 186); assert.ok(r.m6 > 164 && r.m6 < 171, String(r.m6)); // a straight line would say 164
+  const w = Object.fromEntries([0, 7, 14, 21].map(d => [C.addDays(now, -d), 190 + d / 7])), p = at({ weights: w }).rows[0];
+  assert.deepEqual([p.id, p.m1, p.m6], ['pace', r.m1, r.m6]);
+  assert.deepEqual(at({ intake: [1900, 1900] }).rows.map(x => x.id), ['target']);
+  assert.equal(C.pace({ '2026-12-28': 190, '2026-12-29': 189, '2026-12-30': 188 }, now), null);
+  assert.equal(at({ intake: [m, m, m, 90] }).rows[0].m6, 190); // a barely logged day is ignored
+});
+test('outlook never cheers on too little food, too fast a loss, or an unhealthy weight', () => {
+  assert.deepEqual(at({ intake: [900, 900, 900] }).notes, ['little']); assert.equal(at({ intake: [900, 900, 900] }).rows.some(r => r.id === 'eat'), false);
+  assert.deepEqual(at({ weights: { '2026-12-09': 205, '2026-12-20': 197, '2026-12-30': 190 } }).notes, ['fast']);
+  const thin = at({ lb: 140, target: 1500 }); assert.deepEqual(thin.notes, ['light']); assert.equal(thin.rows[0]?.m6 ?? null, null);
+  assert.equal(at({ profile: { ...me, age: 16 } }).rows.length, 0); assert.equal(at({ profile: null }).rows.length, 0);
+});

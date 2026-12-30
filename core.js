@@ -8,6 +8,7 @@ export const ACTIVITY = [
   { id: 'high', label: 'Hard: 6–7 workouts a week', f: 1.725 },
 ];
 
+const FLOOR = sex => sex === 'm' ? 1500 : 1200;
 // Mifflin-St Jeor, 3,500 kcal per lb, with a floor so the app never proposes a crash diet.
 export function calorieTarget({ sex, age, lb, inches, activity, rate }) {
   const bmr = 10 * (lb * 0.45359237) + 6.25 * (inches * 2.54) - 5 * age + (sex === 'm' ? 5 : -161);
@@ -15,9 +16,40 @@ export function calorieTarget({ sex, age, lb, inches, activity, rate }) {
   const maintain = Math.round(bmr * f);
   const r = age < 18 ? 0 : Number(rate) || 0;
   const raw = maintain + r * 500;
-  const floor = sex === 'm' ? 1500 : 1200;
+  const floor = FLOOR(sex);
   const kcal = r < 0 ? Math.max(raw, Math.min(floor, maintain)) : raw;
   return { maintain, kcal: Math.round(kcal / 10) * 10, floored: r < 0 && raw < floor, minor: age < 18 };
+}
+
+// Weight after `n` days given today's daily surplus or deficit. A lighter body burns less, so change slows down.
+export const project = (lb, gap, f, n) => { let w = lb; for (let i = 0; i < n; i++) w += (gap - 10 * 0.45359237 * f * (w - lb)) / 3500; return w; };
+
+// Pounds a day from recent weigh-ins (least squares), or null without two weeks of them.
+export function pace(weights, now) {
+  const p = Object.keys(weights).filter(d => d <= now && d >= addDays(now, -28)).sort().map(d => [(parseISO(d) - parseISO(now)) / 864e5, weights[d]]);
+  if (p.length < 3 || p.at(-1)[0] - p[0][0] < 13.5) return null;
+  const mx = p.reduce((s, a) => s + a[0], 0) / p.length, my = p.reduce((s, a) => s + a[1], 0) / p.length;
+  return p.reduce((s, a) => s + (a[0] - mx) * (a[1] - my), 0) / p.reduce((s, a) => s + (a[0] - mx) ** 2, 0);
+}
+
+// Where weight is heading in 1 and 6 months. intake: calories for recent finished days.
+// Gives no forecast, only a reason, when it would mean cheering on too little food or too fast a loss.
+export function outlook({ profile, lb, weights, intake, target, now }) {
+  const out = { rows: [], notes: [], lb };
+  if (!profile || profile.age < 18) return out;
+  const { maintain } = calorieTarget({ ...profile, lb }), f = (ACTIVITY.find(a => a.id === profile.activity) || ACTIVITY[1]).f, floor = Math.min(FLOOR(profile.sex), maintain), low = 18.5 * profile.inches ** 2 / 703;
+  const add = (id, gap) => {
+    if (-gap / 500 > Math.max(2, lb * 0.01)) return out.notes.push('fast');
+    const m1 = project(lb, gap, f, 30), m6 = project(lb, gap, f, 182), ok = w => gap >= 0 || w >= low;
+    if (!ok(m6)) out.notes.push('light');
+    if (ok(m1)) out.rows.push({ id, m1: Math.round(m1), m6: ok(m6) ? Math.round(m6) : null });
+  };
+  const eaten = intake.filter(k => k >= 500), avg = eaten.reduce((a, b) => a + b, 0) / eaten.length, p = pace(weights, now);
+  if (p !== null) add('pace', p * 3500);
+  if (eaten.length >= 3) { if (avg < floor) out.notes.push('little'); else add('eat', avg - maintain); }
+  if (target >= floor) add('target', target - maintain);
+  out.notes = [...new Set(out.notes)];
+  return out;
 }
 
 // Protein from body weight (0.8 g/lb, capped at 35% of energy), 30% fat, rest carbs.
