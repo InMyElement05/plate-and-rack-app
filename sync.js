@@ -125,4 +125,8 @@ export async function signIn(email, password) {
 export async function signOut() { clearTimeout(timer); meta.auth = null; status.auth = null; status.error = ''; status.left = 0; await saveMeta(); }
 // After a restore or a wipe the history no longer matches, so the next sync combines both copies.
 export const forgetHistory = () => ({ sync: { ...stored(), cursor: '' } });
+const signed = async () => { if (!meta.auth) throw new Error('Sign in to sync first.'); const uid = meta.auth.uid, a = await Cloud.fresh(meta.auth); if (meta.auth?.uid === uid) { meta.auth = a; await saveMeta(); } return a; };
+export const getDoc = async path => Cloud.getDoc(await signed(), path);
+export const setDoc = async (path, v) => Cloud.setDoc(await signed(), path, v);
+export const delDoc = async path => Cloud.delDoc(await signed(), path);
 export { resetPassword, explain } from './cloud.js';

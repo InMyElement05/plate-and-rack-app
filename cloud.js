@@ -51,6 +51,10 @@ export async function putPic(a, { id, m, v }, blob) {
   const j = await call(DB + ':commit', { writes: [{ update: { name: `${ROOT}/users/${a.uid}/pics/${id}`, fields }, ...(m && !blob && { updateMask: { fieldPaths: ['m'] } }), updateTransforms: [{ fieldPath: 'u', setToServerValue: 'REQUEST_TIME' }], currentDocument: v ? { updateTime: v } : { exists: false } }] }, a.token, 90000);
   return j.writeResults[0].updateTime || j.commitTime;
 }
+// Small one-off documents under this person's own space, such as devices/… and server/….
+export const getDoc = async (a, path) => { const [r] = await call(DB + ':batchGet', { documents: [`${ROOT}/users/${a.uid}/${path}`] }, a.token); return r.found ? JSON.parse(r.found.fields.j.stringValue) : null; };
+export const setDoc = (a, path, v) => call(DB + ':commit', { writes: [{ update: { name: `${ROOT}/users/${a.uid}/${path}`, fields: { j: { stringValue: JSON.stringify(v) } } } }] }, a.token);
+export const delDoc = (a, path) => call(DB + ':commit', { writes: [{ delete: `${ROOT}/users/${a.uid}/${path}` }] }, a.token);
 export const isConflict = e => ['ABORTED', 'FAILED_PRECONDITION', 'ALREADY_EXISTS', 'NOT_FOUND'].includes(e.code);
 export const isSignedOut = e => e.http === 401 || /TOKEN_EXPIRED|USER_DISABLED|USER_NOT_FOUND|INVALID_REFRESH_TOKEN|INVALID_GRANT/.test(e.message);
 export const explain = e => /INVALID_LOGIN|INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_EMAIL/.test(e.message) ? 'That email and password don’t match.'

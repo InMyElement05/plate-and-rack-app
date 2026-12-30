@@ -2,6 +2,8 @@ import * as C from './core.js';
 import * as Api from './foods-api.js';
 import { demo, play, pause } from './demo.js';
 import * as Sync from './sync.js';
+import { push, why, turnOn, turnOff, check, stalled } from './push.js';
+import { REMINDERS, DAYS, prefs } from './reminders.js';
 import { loadAll, put, del, replaceAll } from './store.js';
 import { drawing, figure } from './art.js';
 import { EXERCISES, EQUIPMENT, FOCUS, ACTIVITIES } from './data.js';
@@ -18,7 +20,7 @@ const icon = (n, a, label) => `<button class="ic" data-a="${a}" aria-label="${la
 try { localStorage.removeItem('look'); } catch { /* storage blocked */ }
 
 const K = {
-  settings: { target: 2000, macros: C.macroTargets(2000, 160), profile: null, key: '', addBurn: false, nudges: true, nudged: '', equipment: EQUIPMENT.map(e => e[0]), open: {}, gen: { goal: 'muscle', minutes: 45, level: 0 } },
+  settings: { target: 2000, macros: C.macroTargets(2000, 160), profile: null, key: '', addBurn: false, nudges: true, nudged: '', notify: {}, restAlert: true, equipment: EQUIPMENT.map(e => e[0]), open: {}, gen: { goal: 'muscle', minutes: 45, level: 0 } },
   custom: [], recent: [], workouts: [], weights: {}, active: null,
 };
 let photos = [], days = {}, tab = 'today', day = C.iso(), plan = null;
@@ -297,7 +299,7 @@ let restEnd = 0, restT;
 function rest(sec) { restEnd = Date.now() + sec * 1000; clearInterval(restT); restT = setInterval(tick, 250); tick(); }
 function tick() {
   const s = Math.ceil((restEnd - Date.now()) / 1000), el = $('#rest');
-  if (s <= 0 || !K.active) { if (s <= 0 && s > -5 && restEnd) { navigator.vibrate?.([200, 100, 200]); toast('Rest is over. Next set.'); } clearInterval(restT); restEnd = 0; el.hidden = true; return; }
+  if (s <= 0 || !K.active) { if (s <= 0 && s > -5 && restEnd) { if (T().restAlert) { navigator.vibrate?.([200, 100, 200]); if (document.hidden && push.on) navigator.serviceWorker.ready.then(g => g.showNotification('Rest is over', { body: 'Time for your next set.', tag: 'rest', icon: 'icons/icon-192.png', data: { tab: 'gym' } })).catch(() => {}); } toast('Rest is over. Next set.'); } clearInterval(restT); restEnd = 0; el.hidden = true; return; }
   if (el.hidden || !el.firstChild) { el.hidden = false; el.innerHTML = '<div><span>Rest</span><span class="big num"></span><button data-a="rest30">+30 sec</button><button data-a="restx">Skip</button></div>'; }
   el.querySelector('.big').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
@@ -328,7 +330,7 @@ const outTable = o => o.rows.length ? `<table class="ah num"><thead><tr><td></td
 const outNotes = o => o.notes.map(n => `<p class="g">${NOTE[n]}</p>`).join('');
 function vAhead(o) {
   if (!T().profile) return '<p class="g">Tell the app your height, weight and goal to see where you’re headed.</p><button class="add" data-a="setup">Work out my target</button>';
-  return `${outTable(o)}${outNotes(o)}${o.rows.length ? '<p class="g">Estimates. Real weight bounces around from day to day.</p>' : T().profile.age < 18 ? '<p class="g">Predictions are for adults only.</p>' : ''}<button class="add" data-a="nudge">${T().nudges ? 'Turn off the daily pop-up' : 'Turn on the daily pop-up'}</button>`;
+  return `${outTable(o)}${outNotes(o)}${o.rows.length ? '<p class="g">Estimates. Real weight bounces around from day to day.</p>' : T().profile.age < 18 ? '<p class="g">Predictions are for adults only.</p>' : ''}`;
 }
 // At most once a day, after logging food or weight, and only when there's something real to go on.
 function nudge() {
@@ -340,7 +342,7 @@ function nudge() {
     T().nudged = C.iso(); save('settings');
     show(good ? (goal ? ['Keep this up', 'This is working', 'You’re on your way'][C.parseISO(C.iso()).getDate() % 3] : 'Holding steady') : 'Small changes add up',
       `<p>${good ? `${ROW[r.id][1]} and you could be around <b>${r.m1} lb</b> in a month and <b>${r.m6} lb</b> by ${later(182)}.${goal && Math.abs(ch) >= 1 ? ` That’s ${Math.round(Math.abs(ch))} lb ${ch < 0 ? 'down' : 'up'} from today.` : ''}`
-        : `Right now you’re heading for around <b>${r.m6} lb</b> by ${later(182)}.${t ? ` Hit your ${fmt(T().target)} calorie target most days and it’s closer to <b>${t.m6} lb</b>.` : ''}`}</p>${outTable(o)}<p class="g">Estimates. Real weight bounces around from day to day.</p><button class="pri" data-a="close">${good ? 'Nice' : 'Got it'}</button><button class="add" data-a="nudgeoff">Don’t show these</button>`);
+        : `Right now you’re heading for around <b>${r.m6} lb</b> by ${later(182)}.${t ? ` Hit your ${fmt(T().target)} calorie target most days and it’s closer to <b>${t.m6} lb</b>.` : ''}`}</p>${outTable(o)}<p class="g">Estimates. Real weight bounces around from day to day.</p><button class="pri" data-a="close">${good ? 'Nice' : 'Got it'}</button>`);
   }, 700);
 }
 function vProgress() {
@@ -384,9 +386,28 @@ const typing = () => sheet.open || (/^(INPUT|SELECT)$/.test(document.activeEleme
 const refresh = () => { if (typing()) stale = true; else { stale = false; redraw(); } };
 document.addEventListener('focusout', () => setTimeout(() => { if (stale) refresh(); }, 200));
 sheet.addEventListener('close', () => setTimeout(() => { if (stale) refresh(); }));
+// Every notification choice lives here and nowhere else.
+const sw = (id, on, name, hint) => `<label class="sw"><span>${name}<small class="g">${hint}</small></span><input type="checkbox" role="switch" data-n="${id}" ${on ? 'checked' : ''}></label>`;
+function vNotify() {
+  const w = why(), p = prefs(T().notify), blocked = {
+    home: 'On iPhone, reminders only work once the app is on your Home Screen. Tap Share, then Add to Home Screen, and open it from there.',
+    no: 'This browser can’t receive reminders.', denied: 'Notifications are blocked for this app. Allow them in your phone’s settings, then come back.', sync: 'Sign in under Sync first. Reminders check your synced log, so you only hear about what’s missing.',
+  }[w];
+  return `<h3>Reminders</h3>${blocked ? `<p class="g">${blocked}</p>` : `${sw('push', push.on, 'Reminders on this device', push.busy ? 'One moment…' : 'Turn on for each phone or computer you want')}${push.note ? `<p role="alert">${esc(push.note)}</p>` : stalled() ? '<p role="alert">Reminders have stopped going out. The sender hasn’t run in over a day.</p>' : ''}`}
+    ${push.on ? REMINDERS.map(r => { const x = p[r.id]; return `${sw(r.id, x.on, r.name, r.hint)}${x.on ? `<div class="when"><input type="time" required data-t="${r.id}" value="${x.time}" aria-label="${r.name} time">${x.days ? `<div class="dys" role="group" aria-label="${r.name} days">${DAYS.map((d, i) => `<button data-a="nday" data-v="${r.id}.${i}" aria-label="${d}" aria-pressed="${x.days.includes(i)}">${d[0]}</button>`).join('')}</div>` : ''}</div>` : ''}`; }).join('') + '<p class="g">Same choices on every device you sign in on. A reminder can arrive a little late.</p>' : ''}
+    <h3>In the app</h3>${sw('nudges', T().nudges, 'Weight prediction', 'Once a day, after you log')}${sw('restAlert', T().restAlert, 'Rest timer alert', 'Buzzes when your rest is up, on phones that allow it')}`;
+}
+const setNotify = (id, o) => { T().notify = { ...T().notify, [id]: { ...prefs(T().notify)[id], ...o } }; save('settings'); };
+async function togglePush(on) {
+  push.busy = true; push.note = ''; redraw();
+  try { if (on) { await turnOn(); setNotify('day', {}); toast('Reminders are on. You’ll get a test one, usually within the hour.'); } else { await turnOff(); toast('Reminders are off on this device.'); } }
+  catch (e) { push.note = e.http || e.name === 'TypeError' ? Sync.explain(e) : e.message; }
+  push.busy = false; redraw();
+}
 function vSettings() {
   const s = T(), m = s.macros; head('Settings', '', `${fmt(s.target)} a day`);
   $('#main').innerHTML = `${sec('sync', 'Sync', syncWord(), syncBody())}
+    ${sec('notify', 'Notifications', push.on ? 'On' : '', vNotify())}
     ${sec('s1', 'Daily target', '', `<button class="sec wide" data-a="setup">Work it out for me</button><form id="tf" class="two"><label>Calories<input id="tk" type="number" inputmode="numeric" min="800" max="8000" required value="${s.target}"></label><label>Protein, g<input id="tp" type="number" inputmode="numeric" min="0" max="600" required value="${m.p}"></label><label>Carbs, g<input id="tc" type="number" inputmode="numeric" min="0" max="1200" required value="${m.c}"></label><label>Fat, g<input id="tfa" type="number" inputmode="numeric" min="0" max="500" required value="${m.f}"></label><button class="pri" style="grid-column:1/-1">Save</button></form>
       <label class="ck"><input id="ab" type="checkbox" ${s.addBurn ? 'checked' : ''}><span>Add workout calories to my target<br><span class="g">Leave off if your activity level already counts them.</span></span></label>`)}
     ${sec('s2', 'My gym', `${s.equipment.length} of ${EQUIPMENT.length}`, '<p class="g">Clubs differ. Turn off anything yours doesn’t have.</p>' + gear())}
@@ -403,14 +424,14 @@ function setup() {
 // ---------- actions ----------
 const gen = (k, v) => { T().gen[k] = v; plan = null; save('settings'); redraw(); };
 const A = {
+  nday: v => { const [id, d] = v.split('.'), l = prefs(T().notify)[id].days, n = +d; setNotify(id, { days: l.includes(n) ? l.filter(x => x !== n) : [...l, n].sort() }); redraw(); document.querySelector(`[data-v="${v}"]`)?.focus(); },
   pause,
   syncnow: async b => { toast('Syncing…'); toast(await Sync.run() ? 'All synced.' : Sync.status.error || 'Still working on it.'); },
   forgot: async () => { const e = $('#le').value.trim(); if (!e) { $('#le').focus(); return toast('Type your email first.'); } try { await Sync.resetPassword(e); toast('If that email has a login, a reset link is on its way.'); } catch (x) { toast(Sync.explain(x)); } },
   signout: () => show('Sign out', `<p>On your own phone, keep the log here. On a borrowed or shared computer, clear it.</p><button class="pri" data-a="outkeep">Sign out and keep my log here</button><button class="sec" data-a="outclear">Sign out and clear this device</button>`),
-  outkeep: async () => { await Sync.signOut(); close(); redraw(); toast('Signed out.'); },
-  outclear: async () => { toast('Syncing first…'); if (!await Sync.run() || Sync.unsynced()) return toast(Sync.status.error ? 'Couldn’t sync, so nothing was cleared. ' + Sync.status.error : 'Still syncing, so nothing was cleared. Try again in a moment.'); await Sync.signOut(); await replaceAll({}); location.reload(); },
+  outkeep: async () => { await turnOff().catch(() => {}); await Sync.signOut(); close(); redraw(); toast('Signed out.'); },
+  outclear: async () => { toast('Syncing first…'); if (!await Sync.run() || Sync.unsynced()) return toast(Sync.status.error ? 'Couldn’t sync, so nothing was cleared. ' + Sync.status.error : 'Still syncing, so nothing was cleared. Try again in a moment.'); await turnOff().catch(() => {}); await Sync.signOut(); await replaceAll({}); location.reload(); },
   tab: v => { tab = v; if (v === 'today') day = C.iso(); render(); scrollTo(0, 0); }, close, prev: () => { day = C.addDays(day, -1); render(); }, next: () => { day = C.addDays(day, 1); render(); }, goday: v => { day = v; render(); document.querySelector(`.wk [data-v="${v}"]`)?.focus(); },
-  nudge: () => { T().nudges = !T().nudges; save('settings'); redraw(); }, nudgeoff: () => { T().nudges = false; save('settings'); close(); if (tab === 'progress') redraw(); toast('Turned off. You can turn it back on under Progress.'); },
   streaks: () => { const s = streaks(), now = C.iso(), row = (i, name, x, w, hint) => `<div>${drawing(i)}<span>${name}<small class="g">${hint}</small></span><span class="num">${count(x.n, w)}<small class="g">Best ${x.best}</small></span></div>`;
     show('Streaks', `<div class="menu stk">${row('apple', 'Food logged', s.food, 'day', entries(now).length ? 'Today’s in' : s.food.n ? 'Log today to keep it' : 'Log today to start one')}${row('db', 'Worked out', s.gym, 'week', K.workouts.some(w => C.weekOf(w.date) === C.weekOf(now)) ? 'This week’s in' : s.gym.n ? 'Work out this week to keep it' : 'Work out this week to start one')}</div><p class="g">Log any food in a day, or do one workout in a week (Sunday to Saturday), and it counts.</p>`); },
   gotoday: () => { day = C.iso(); if (sheet.open) close(); render(); }, cal: () => calendar(day.slice(0, 7)), calday: v => { day = v; close(); render(); scrollTo(0, 0); },
@@ -475,6 +496,11 @@ const FORMS = {
 };
 document.addEventListener('submit', e => { e.preventDefault(); FORMS[e.target.id]?.(e.target); });
 document.addEventListener('change', async e => {
+  const { n, t } = e.target.dataset;
+  if (n === 'push') return togglePush(e.target.checked);
+  if (n === 'nudges' || n === 'restAlert') { T()[n] = e.target.checked; return save('settings'); }
+  if (n) { setNotify(n, { on: e.target.checked }); redraw(); return document.querySelector(`[data-n="${n}"]`)?.focus(); }
+  if (t) return e.target.value ? setNotify(t, { time: e.target.value }) : (e.target.value = prefs(T().notify)[t].time);
   if (/^cmp[01]$/.test(e.target.id)) { const c = [...ctx.cmp]; c[+e.target.id[3]] = photos.find(p => p.id === e.target.value); compare(...c); }
   if (e.target.id === 'picin' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; toast('Getting your picture ready…'); try { const blob = await shrink(f); $('#toast').innerHTML = ''; picForm({ id: uid(), at: Date.now(), date: C.iso(), pose: photos.length ? byDate().at(-1).pose : 'Front', lb: null, blob }, true); } catch { toast('That picture could not be opened. Try a JPEG or PNG.'); } }
   if (e.target.id === 'por') { ctx.pi = +e.target.value; ctx.qty = ctx.pors[ctx.pi].g === 1 ? 100 : 1; $('#qty').value = ctx.qty; foodNums(); }
@@ -494,7 +520,9 @@ try {
   var all = await loadAll();
   for (const k in all) if (k.startsWith('day:')) days[k.slice(4)] = all[k]; else if (k.startsWith('photo:')) photos.push(all[k]); else if (k === 'settings') Object.assign(K.settings, all[k]); else if (k in K) K[k] = all[k];
 } catch { toast('Private browsing may be blocking storage, so your log might not be kept.'); }
+const goTab = t => { if (['today', 'gym', 'progress', 'settings'].includes(t)) { tab = t; day = C.iso(); if (sheet.open) close(); } };
 if (K.active) tab = 'gym';
+if (location.hash) { goTab(location.hash.slice(1)); window.history.replaceState(null, '', location.pathname); }
 render();
 Sync.start({
   state: () => ({ settings: K.settings, custom: K.custom, recent: K.recent, weights: K.weights, workouts: K.workouts, days }), defaults: DEFAULTS,
@@ -514,3 +542,5 @@ Sync.start({
 navigator.storage?.persist?.().catch(() => {});
 if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => toast('A new version is ready.', () => location.reload(), 'Refresh'));
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.tab) { goTab(e.data.tab); render(); } });
+check().then(() => { if (tab === 'settings' && !typing()) redraw(); if (stalled()) toast('Reminders have stopped going out. See Settings, Notifications.'); }).catch(() => {});

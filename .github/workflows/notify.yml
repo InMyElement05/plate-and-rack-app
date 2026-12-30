@@ -1,0 +1,20 @@
+name: Send reminders
+on:
+  schedule:
+    - cron: '6,21,36,51 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: notify
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node .github/notify.mjs
+        env:
+          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
